@@ -87,12 +87,12 @@ export class WingAnimator {
     const cruiseOuter =
       Math.sin(this.cruisePhase - p.outerPhaseLag) * (p.cruiseBeatAmplitude * 0.72) - 0.04;
 
-    // 2. Glide pose angles: slight upward V-dihedral + subtle air shimmer + sleek sweep in dives.
-    const shimmer = Math.sin(this.cruisePhase * 0.5) * 0.025;
-    const diveFactor = state.isDiving ? THREE.MathUtils.clamp(-state.pitch / 0.65, 0, 1) : 0;
-    const glideShoulder = p.glideDihedralRad + shimmer;
-    const glideOuter = -0.06 - diveFactor * 0.14 + shimmer * 0.5;
-    const glideSweepY = diveFactor * 0.22;
+    // 2. Glide pose angles: pronounced upward V-dihedral + sleek backward sweep in dives.
+    const shimmer = Math.sin(this.cruisePhase * 0.5) * 0.02;
+    const diveFactor = state.isDiving ? THREE.MathUtils.clamp(-state.pitch / 0.55, 0, 1) : 0;
+    const glideShoulder = p.glideDihedralRad + diveFactor * 0.2 + shimmer;
+    const glideOuter = 0.12 + diveFactor * 0.16 + shimmer * 0.5;
+    const glideSweepY = 0.08 + diveFactor * 0.32;
 
     // 3. Powerful manual flap stroke angles (starts with an energetic downstroke).
     // Using -sin(phase) so the initial half-cycle pushes wings strongly downward for immediate lift feel.
@@ -109,17 +109,20 @@ export class WingAnimator {
     const finalShoulderZ = THREE.MathUtils.lerp(baseShoulder, flapShoulder, this.flapBlend);
     const finalOuterZ = THREE.MathUtils.lerp(baseOuter, flapOuter, this.flapBlend);
     const finalSweepY = THREE.MathUtils.lerp(glideSweepY * this.glideBlend, 0.04, this.flapBlend);
-    const finalTwistX = flapTwistX * this.flapBlend;
+    const finalTwistX = THREE.MathUtils.lerp(
+      -diveFactor * 0.12 * this.glideBlend,
+      flapTwistX,
+      this.flapBlend,
+    );
 
-    // Left wing extends along -X: positive rotation.z lifts wingtip downward?
-    // Check right-hand rule around +Z: rotating (-1, 0, 0) by +theta yields (-cos, -sin, 0) -> DOWN.
-    // Therefore, to lift the left wing UP (+Y), leftShoulderPivot.rotation.z must be NEGATIVE.
-    // Symmetrically, to lift the right wing UP (+Y), rightShoulderPivot.rotation.z must be POSITIVE.
-    this.joints.leftShoulderPivot.rotation.set(finalTwistX, -finalSweepY, -finalShoulderZ);
-    this.joints.leftOuterWingPivot.rotation.set(0, -finalSweepY * 0.5, -finalOuterZ);
+    // Right-hand rule:
+    // - Lifting left wing (-X) UP (+Y) requires NEGATIVE rotation.z; sweeping it BACK (+Z) requires POSITIVE rotation.y.
+    // - Lifting right wing (+X) UP (+Y) requires POSITIVE rotation.z; sweeping it BACK (+Z) requires NEGATIVE rotation.y.
+    this.joints.leftShoulderPivot.rotation.set(finalTwistX, finalSweepY, -finalShoulderZ);
+    this.joints.leftOuterWingPivot.rotation.set(0, finalSweepY * 0.6, -finalOuterZ);
 
-    this.joints.rightShoulderPivot.rotation.set(finalTwistX, finalSweepY, finalShoulderZ);
-    this.joints.rightOuterWingPivot.rotation.set(0, finalSweepY * 0.5, finalOuterZ);
+    this.joints.rightShoulderPivot.rotation.set(finalTwistX, -finalSweepY, finalShoulderZ);
+    this.joints.rightOuterWingPivot.rotation.set(0, -finalSweepY * 0.6, finalOuterZ);
 
     // 4. Subtle buoyant counter-bob on body root during wingbeats.
     const bobAmount =

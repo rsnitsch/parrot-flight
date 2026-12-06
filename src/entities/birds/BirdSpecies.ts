@@ -92,7 +92,7 @@ export const SCARLET_MACAW_CONFIG: Readonly<BirdSpeciesConfig> = {
     flapShoulderAmplitude: 0.78,
     flapOuterAmplitude: 0.56,
     outerPhaseLag: 0.58,
-    glideDihedralRad: 0.16,
+    glideDihedralRad: 0.28,
   },
 };
 
