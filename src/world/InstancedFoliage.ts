@@ -148,6 +148,7 @@ export class InstancedFoliage {
   public readonly group = new THREE.Group();
   public readonly spatialGrid: SpatialGrid;
   public readonly treeColliders: TreeCollider[] = [];
+  public readonly allColliders: TreeCollider[] = [];
 
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
@@ -262,6 +263,7 @@ export class InstancedFoliage {
         crownRadiusY: crownScale * 0.46,
       };
       this.treeColliders.push(collider);
+      this.allColliders.push(collider);
       this.spatialGrid.insert(collider);
     }
 
@@ -544,6 +546,7 @@ export class InstancedFoliage {
         crownRadiusY: p.crownScale * 0.16,
       };
       this.treeColliders.push(collider);
+      this.allColliders.push(collider);
       this.spatialGrid.insert(collider);
     }
 
@@ -720,7 +723,7 @@ export class InstancedFoliage {
 
       // Register larger boulders in SpatialGrid with tight oblate bounds.
       if (baseScale >= 2.0) {
-        this.spatialGrid.insert({
+        const rockCollider: TreeCollider = {
           x,
           z,
           baseY: groundY,
@@ -729,7 +732,9 @@ export class InstancedFoliage {
           crownY: groundY + sy * 0.18,
           crownRadius: Math.max(sx, sz) * 0.65,
           crownRadiusY: sy * 0.45,
-        });
+        };
+        this.allColliders.push(rockCollider);
+        this.spatialGrid.insert(rockCollider);
       }
     }
 

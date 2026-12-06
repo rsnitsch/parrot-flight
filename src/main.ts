@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FollowCamera } from './engine/FollowCamera.ts';
 import { GameLoop } from './engine/GameLoop.ts';
+import { HitboxDebugRenderer } from './engine/HitboxDebugRenderer.ts';
 import { Renderer } from './engine/Renderer.ts';
 import { CollectiblesManager } from './entities/CollectiblesManager.ts';
 import { SCARLET_MACAW_CONFIG } from './entities/birds/BirdSpecies.ts';
@@ -22,11 +23,13 @@ import { createDefaultBiomeRegistry } from './world/JungleBiome.ts';
 import { JungleTerrain } from './world/JungleTerrain.ts';
 import { RiverWater } from './world/RiverWater.ts';
 
+const BIRD_COLLIDER_RADIUS = 0.42;
+
 /**
  * Milestone 3 bootstrap: playable procedural Jungle Biome featuring vertex-colored
  * FBM hills, winding turquoise river, InstancedMesh rainforest/palm groves,
  * tropical lighting & distance fog, soft collision bounce, golden rings & tropical
- * fruits, and kid-friendly HUD counters (with F3 / View debug overlay toggle).
+ * fruits, kid-friendly HUD counters, and toggleable hitbox/input debug views.
  */
 function bootstrap(): void {
   const container = document.getElementById('app');
@@ -84,9 +87,20 @@ function bootstrap(): void {
   );
   const flightDynamics = new FlightDynamics(flightConfig);
   const collisionResolver = new CollisionResolver({
-    birdRadius: 0.42,
+    birdRadius: BIRD_COLLIDER_RADIUS,
     softBoundaryStart: biome.terrain.softBoundaryStart,
   });
+
+  const hitboxDebug = new HitboxDebugRenderer(
+    foliage.allColliders,
+    collectibles,
+    {
+      birdRadius: BIRD_COLLIDER_RADIUS,
+      softBoundaryStart: biome.terrain.softBoundaryStart,
+      playableHalfExtent: biome.terrain.playableHalfExtent,
+    },
+  );
+  scene.add(hitboxDebug.group);
 
   const spawnGround = Math.max(
     terrain.sampleHeight(biome.spawnPosition.x, biome.spawnPosition.z),
@@ -123,6 +137,9 @@ function bootstrap(): void {
 
   const hudOverlay = new HudOverlay(container, {
     onToggleInvertY: toggleInvertY,
+    onToggleHitboxes: () => {
+      hitboxDebug.toggleVisible();
+    },
   });
 
   // Debug overlay remains toggleable via F3 (Keyboard) or View/Select (Gamepad).
@@ -139,6 +156,7 @@ function bootstrap(): void {
   hudOverlay.update(
     collectibles.getScore(),
     latestInput.invertY,
+    hitboxDebug.isVisible(),
     latestInput.activeDevice,
     0,
   );
@@ -149,6 +167,9 @@ function bootstrap(): void {
 
       if (latestInput.toggleDebugJustPressed) {
         debugOverlay.toggleVisible();
+      }
+      if (latestInput.toggleHitboxesJustPressed) {
+        hitboxDebug.toggleVisible();
       }
 
       // Pass -1000 floor to FlightDynamics so CollisionResolver handles sloped terrain,
@@ -203,11 +224,13 @@ function bootstrap(): void {
 
       riverWater.update(frameDt);
       collectibles.updateVisuals(frameDt);
+      hitboxDebug.update(flightState, collectibles, alpha, frameDt);
 
       renderer.render(scene);
       hudOverlay.update(
         collectibles.getScore(),
         latestInput.invertY,
+        hitboxDebug.isVisible(),
         latestInput.activeDevice,
         frameDt,
       );
@@ -223,6 +246,7 @@ function bootstrap(): void {
     hudOverlay.dispose();
     debugOverlay.dispose();
     bird.dispose();
+    hitboxDebug.dispose();
     collectibles.dispose();
     foliage.dispose();
     riverWater.dispose();

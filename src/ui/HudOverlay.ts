@@ -6,11 +6,12 @@ import type { ActiveInputDevice } from '../input/InputTypes.ts';
 
 export interface HudOverlayCallbacks {
   onToggleInvertY: () => void;
+  onToggleHitboxes: () => void;
 }
 
 /**
  * Kid-friendly tropical HUD displaying Golden Ring & Tropical Fruit counters,
- * animated pickup pop notifications, a live Y-axis inversion badge, and
+ * animated pickup pop notifications, live Y-axis & Hitbox badges, and
  * concise controller/keyboard hints. Avoids per-frame DOM writes when idle.
  */
 export class HudOverlay {
@@ -20,6 +21,7 @@ export class HudOverlay {
   private readonly fruitPillEl: HTMLElement;
   private readonly fruitCountEl: HTMLElement;
   private readonly invertBadgeBtn: HTMLButtonElement;
+  private readonly hitboxBadgeBtn: HTMLButtonElement;
   private readonly toastEl: HTMLElement;
   private readonly controlsHintEl: HTMLElement;
 
@@ -28,6 +30,7 @@ export class HudOverlay {
   private lastFruits = -1;
   private lastTotalFruits = -1;
   private lastInvertY: boolean | null = null;
+  private lastHitboxes: boolean | null = null;
   private lastDevice: ActiveInputDevice | null = null;
 
   private ringPopTimer = 0;
@@ -72,12 +75,17 @@ export class HudOverlay {
           </div>
         </div>
 
-        <button data-role="invert-badge" type="button" style="pointer-events:auto;cursor:pointer;padding:4px 11px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.2px;border:1px solid rgba(255,255,255,0.24);background:rgba(10,28,36,0.68);backdrop-filter:blur(6px);color:#dcffef;box-shadow:0 4px 12px rgba(0,0,0,0.22);">
-          Y-Axis: Direct (Climb)
-        </button>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button data-role="hitbox-badge" type="button" style="pointer-events:auto;cursor:pointer;padding:4px 11px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.2px;border:1px solid rgba(255,255,255,0.22);background:rgba(10,28,36,0.68);backdrop-filter:blur(6px);color:#b8d4e3;box-shadow:0 4px 12px rgba(0,0,0,0.22);">
+            Hitboxes: OFF (H)
+          </button>
+          <button data-role="invert-badge" type="button" style="pointer-events:auto;cursor:pointer;padding:4px 11px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.2px;border:1px solid rgba(255,255,255,0.24);background:rgba(10,28,36,0.68);backdrop-filter:blur(6px);color:#dcffef;box-shadow:0 4px 12px rgba(0,0,0,0.22);">
+            Y-Axis: Direct (Climb)
+          </button>
+        </div>
       </div>
 
-      <div style="position:absolute;top:88px;right:18px;display:flex;justify-content:flex-end;">
+      <div style="position:absolute;top:92px;right:18px;display:flex;justify-content:flex-end;">
         <div data-role="pickup-toast" style="opacity:0;transform:translateY(8px) scale(0.92);padding:6px 14px;border-radius:999px;font-size:13px;font-weight:800;letter-spacing:0.3px;background:rgba(12,34,42,0.82);border:1.5px solid rgba(255,212,71,0.7);color:#ffe999;box-shadow:0 6px 18px rgba(0,0,0,0.3);transition:opacity 150ms ease, transform 150ms ease;">
           +1 Golden Ring!
         </div>
@@ -85,7 +93,7 @@ export class HudOverlay {
 
       <div style="position:absolute;bottom:14px;left:50%;transform:translateX(-50%);">
         <div data-role="controls-hint" style="padding:6px 16px;border-radius:999px;background:rgba(10,26,34,0.62);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,0.16);color:#e4f4f1;font-size:11.5px;font-weight:500;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,0.22);">
-          L-Stick / WASD: Fly &nbsp;·&nbsp; A / RT / Space: Flap &nbsp;·&nbsp; R-Stick: Camera &nbsp;·&nbsp; Y / V: Invert Y &nbsp;·&nbsp; View / F3: Debug
+          L-Stick / WASD: Fly &nbsp;·&nbsp; A / RT / Space: Flap &nbsp;·&nbsp; R-Stick: Camera &nbsp;·&nbsp; Y / V: Invert Y &nbsp;·&nbsp; X / H: Hitboxes &nbsp;·&nbsp; View / F3: Debug
         </div>
       </div>
     `;
@@ -97,11 +105,15 @@ export class HudOverlay {
     this.fruitPillEl = this.query('[data-role="fruit-pill"]');
     this.fruitCountEl = this.query('[data-role="fruit-count"]');
     this.invertBadgeBtn = this.query<HTMLButtonElement>('[data-role="invert-badge"]');
+    this.hitboxBadgeBtn = this.query<HTMLButtonElement>('[data-role="hitbox-badge"]');
     this.toastEl = this.query('[data-role="pickup-toast"]');
     this.controlsHintEl = this.query('[data-role="controls-hint"]');
 
     this.invertBadgeBtn.addEventListener('click', () => {
       callbacks.onToggleInvertY();
+    });
+    this.hitboxBadgeBtn.addEventListener('click', () => {
+      callbacks.onToggleHitboxes();
     });
   }
 
@@ -151,6 +163,7 @@ export class HudOverlay {
   public update(
     score: Readonly<CollectibleScoreState>,
     invertY: boolean,
+    hitboxesVisible: boolean,
     activeDevice: ActiveInputDevice,
     dt: number,
   ): void {
@@ -183,12 +196,24 @@ export class HudOverlay {
       this.invertBadgeBtn.style.color = invertY ? '#ffd6df' : '#dcffef';
     }
 
+    if (hitboxesVisible !== this.lastHitboxes || activeDevice !== this.lastDevice) {
+      this.lastHitboxes = hitboxesVisible;
+      const keyLabel = activeDevice === 'gamepad' ? 'X / H' : 'H';
+      this.hitboxBadgeBtn.textContent = hitboxesVisible
+        ? `Hitboxes: ON (${keyLabel})`
+        : `Hitboxes: OFF (${keyLabel})`;
+      this.hitboxBadgeBtn.style.borderColor = hitboxesVisible
+        ? 'rgba(77, 255, 77, 0.75)'
+        : 'rgba(255, 255, 255, 0.22)';
+      this.hitboxBadgeBtn.style.color = hitboxesVisible ? '#b8ffbf' : '#b8d4e3';
+    }
+
     if (activeDevice !== this.lastDevice) {
       this.lastDevice = activeDevice;
       this.controlsHintEl.innerHTML =
         activeDevice === 'gamepad'
-          ? '<strong>Xbox:</strong> L-Stick Fly &nbsp;·&nbsp; A / RT Flap &nbsp;·&nbsp; R-Stick Camera &nbsp;·&nbsp; Y Invert Y &nbsp;·&nbsp; View / F3 Debug'
-          : '<strong>Controls:</strong> WASD / Arrows Fly &nbsp;·&nbsp; Space Flap &nbsp;·&nbsp; IJKL / QE Camera &nbsp;·&nbsp; V Invert Y &nbsp;·&nbsp; F3 Debug';
+          ? '<strong>Xbox:</strong> L-Stick Fly &nbsp;·&nbsp; A / RT Flap &nbsp;·&nbsp; R-Stick Camera &nbsp;·&nbsp; Y Invert Y &nbsp;·&nbsp; X / H Hitboxes &nbsp;·&nbsp; View / F3 Debug'
+          : '<strong>Controls:</strong> WASD / Arrows Fly &nbsp;·&nbsp; Space Flap &nbsp;·&nbsp; IJKL / QE Camera &nbsp;·&nbsp; V Invert Y &nbsp;·&nbsp; H / F4 Hitboxes &nbsp;·&nbsp; F3 Debug';
     }
 
     if (this.ringPopTimer > 0) {

@@ -275,6 +275,30 @@ export class CollectiblesManager {
     return this.score;
   }
 
+  public getItemCount(): number {
+    return this.items.length;
+  }
+
+  /**
+   * Reads the live pickup sphere for collectible `index` into `out` (allocation-free)
+   * for hitbox debug visualization. Returns false if already collected.
+   */
+  public readDebugHitbox(
+    index: number,
+    out: { x: number; y: number; z: number; radius: number; kind: CollectibleKind },
+  ): boolean {
+    const item = this.items[index];
+    if (!item || item.state !== 'active') {
+      return false;
+    }
+    out.x = item.baseX;
+    out.y = item.baseY + Math.sin(this.elapsed * 2.3 + item.phase) * 0.45;
+    out.z = item.baseZ;
+    out.radius = item.kind === 'ring' ? RING_PICKUP_RADIUS : FRUIT_PICKUP_RADIUS;
+    out.kind = item.kind;
+    return true;
+  }
+
   /**
    * Checks swept segment pickups from `prevBirdPos` to `birdPos` and triggers
    * pickup animations + callback events without per-tick allocations.

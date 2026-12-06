@@ -28,6 +28,7 @@ export interface RawGamepadSnapshot {
   rightRawY: number;
   buttonA: boolean;
   triggerRT: number;
+  buttonX: boolean;
   buttonY: boolean;
   buttonView: boolean;
 }
@@ -40,6 +41,7 @@ export interface RawKeyboardSnapshot {
   flapHeld: boolean;
   invertYHeld: boolean;
   debugToggleHeld: boolean;
+  hitboxToggleHeld: boolean;
   anyActive: boolean;
 }
 
@@ -75,6 +77,8 @@ export interface FlightInputState {
   toggleInvertYJustPressed: boolean;
   /** True on the frame debug overlay visibility was toggled. */
   toggleDebugJustPressed: boolean;
+  /** True on the frame hitbox debug visualization was toggled (H / F4 / Xbox X). */
+  toggleHitboxesJustPressed: boolean;
   /** Most recently used input device. */
   activeDevice: ActiveInputDevice;
   /** Current Y-axis inversion setting. */

@@ -103,7 +103,7 @@ export class InputDebugOverlay {
       </div>
 
       <div style="margin-top:6px;font-size:10.5px;color:#8aa4ba;">
-        WASD/Arrows: Fly · Space/A/RT: Flap · IJKL/QE/R-Stick: Cam · V/Y: Invert Y · F3/View: Hide
+        WASD/Arrows: Fly · Space/A/RT: Flap · IJKL/QE/R-Stick: Cam · V/Y: Invert Y · H/X: Hitboxes · F3/View: Hide
       </div>
     `;
 
