@@ -1,14 +1,21 @@
 import * as THREE from 'three';
+import { FollowCamera } from './engine/FollowCamera.ts';
 import { GameLoop } from './engine/GameLoop.ts';
 import { Renderer } from './engine/Renderer.ts';
-import { PlaceholderCraft } from './entities/PlaceholderCraft.ts';
+import { SCARLET_MACAW_CONFIG } from './entities/birds/BirdSpecies.ts';
+import { ProceduralBird } from './entities/birds/ProceduralBird.ts';
+import { WingAnimator } from './entities/birds/WingAnimator.ts';
+import { createFlightConfig } from './flightPhysics/FlightConfig.ts';
+import { FlightDynamics } from './flightPhysics/FlightDynamics.ts';
+import { createInitialFlightState } from './flightPhysics/FlightState.ts';
 import { InputManager } from './input/InputManager.ts';
 import { InputDebugOverlay } from './ui/InputDebugOverlay.ts';
 import { TestArena } from './world/TestArena.ts';
 
 /**
- * Milestone 1 bootstrap: initializes Three.js renderer, fixed-timestep loop,
- * test arena, placeholder glider, input manager, and live debug overlay.
+ * Milestone 2 bootstrap: replaces the placeholder glider with the procedural
+ * Scarlet Macaw, two-joint wing animation, kid-friendly arcade flight physics,
+ * and smooth 3rd-person FollowCamera with right-stick orbit & auto-recenter.
  */
 function bootstrap(): void {
   const container = document.getElementById('app');
@@ -18,7 +25,7 @@ function bootstrap(): void {
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(
-    60,
+    62,
     window.innerWidth / Math.max(1, window.innerHeight),
     0.1,
     500,
@@ -26,8 +33,22 @@ function bootstrap(): void {
 
   const renderer = new Renderer(container, camera);
   const arena = new TestArena(scene);
-  const craft = new PlaceholderCraft();
-  scene.add(craft.group);
+
+  const species = SCARLET_MACAW_CONFIG;
+  const flightConfig = createFlightConfig(
+    { arenaHalfExtent: arena.halfExtent },
+    species.flightModifiers,
+  );
+  const flightDynamics = new FlightDynamics(flightConfig);
+  const flightState = createInitialFlightState({ x: 0, y: 14, z: 0 }, flightConfig.cruiseSpeed);
+
+  const bird = new ProceduralBird(species);
+  const wingAnimator = new WingAnimator(bird.joints, species.wingAnim);
+  bird.syncTransform(flightState, 1);
+  scene.add(bird.group);
+
+  const followCamera = new FollowCamera(camera);
+  followCamera.snapToTarget(flightState, flightDynamics.getConfig(), 0);
 
   const inputManager = new InputManager({
     leftDeadzone: 0.15,
@@ -41,15 +62,8 @@ function bootstrap(): void {
     },
   });
 
-  // Simple M1 chase camera state with right-stick orbit & gentle auto-recenter.
-  // Full FollowCamera with speed FOV and terrain clearance arrives in Milestone 2.
-  let orbitYawOffset = 0;
-  let orbitPitchOffset = 0;
-  let orbitIdleTimer = 0;
-  const desiredCameraPos = new THREE.Vector3();
-  const lookTarget = new THREE.Vector3();
-  const cameraInitialized = { done: false };
-
+  // Pre-allocated scratch vector for shadow frustum updates.
+  const sunTargetPos = new THREE.Vector3();
   let latestInput = inputManager.poll();
 
   const gameLoop = new GameLoop({
@@ -60,57 +74,16 @@ function bootstrap(): void {
         debugOverlay.toggleVisible();
       }
 
-      craft.update(latestInput, fixedDt, arena.halfExtent);
-      arena.updateSunTarget(craft.position);
+      flightDynamics.step(flightState, latestInput, fixedDt, 0);
+      wingAnimator.update(flightState, fixedDt);
+      followCamera.updateOrbit(latestInput.cameraOrbitX, latestInput.cameraOrbitY, fixedDt);
 
-      // Right stick free camera orbit with smooth recentering after release.
-      const orbitActive =
-        Math.abs(latestInput.cameraOrbitX) > 0 || Math.abs(latestInput.cameraOrbitY) > 0;
-      if (orbitActive) {
-        const orbitSpeed = 2.2;
-        orbitYawOffset = THREE.MathUtils.clamp(
-          orbitYawOffset - latestInput.cameraOrbitX * orbitSpeed * fixedDt,
-          -THREE.MathUtils.degToRad(135),
-          THREE.MathUtils.degToRad(135),
-        );
-        orbitPitchOffset = THREE.MathUtils.clamp(
-          orbitPitchOffset + latestInput.cameraOrbitY * orbitSpeed * 0.75 * fixedDt,
-          THREE.MathUtils.degToRad(-25),
-          THREE.MathUtils.degToRad(50),
-        );
-        orbitIdleTimer = 0;
-      } else {
-        orbitIdleTimer += fixedDt;
-        if (orbitIdleTimer > 0.5) {
-          const recenterFactor = 1 - Math.exp(-3.5 * fixedDt);
-          orbitYawOffset = THREE.MathUtils.lerp(orbitYawOffset, 0, recenterFactor);
-          orbitPitchOffset = THREE.MathUtils.lerp(orbitPitchOffset, 0, recenterFactor);
-        }
-      }
+      sunTargetPos.set(flightState.position.x, flightState.position.y, flightState.position.z);
+      arena.updateSunTarget(sunTargetPos);
     },
-    onRender: (_alpha, frameDt, loopStats) => {
-      const distance = 11.5;
-      const baseElevation = THREE.MathUtils.degToRad(16);
-      const totalYaw = craft.yaw + orbitYawOffset;
-      const totalPitch = baseElevation + orbitPitchOffset;
-
-      const horizDist = Math.cos(totalPitch) * distance;
-      desiredCameraPos.set(
-        craft.position.x + Math.sin(totalYaw) * horizDist,
-        Math.max(1.2, craft.position.y + Math.sin(totalPitch) * distance),
-        craft.position.z + Math.cos(totalYaw) * horizDist,
-      );
-
-      if (!cameraInitialized.done) {
-        camera.position.copy(desiredCameraPos);
-        cameraInitialized.done = true;
-      } else {
-        const smooth = 1 - Math.exp(-7 * Math.max(frameDt, 1 / 120));
-        camera.position.lerp(desiredCameraPos, smooth);
-      }
-
-      lookTarget.set(craft.position.x, craft.position.y + 0.6, craft.position.z);
-      camera.lookAt(lookTarget);
+    onRender: (alpha, frameDt, loopStats) => {
+      bird.syncTransform(flightState, alpha);
+      followCamera.update(flightState, flightDynamics.getConfig(), alpha, frameDt, 0);
 
       renderer.render(scene);
       debugOverlay.update(latestInput, loopStats, renderer.getStats());
@@ -123,7 +96,7 @@ function bootstrap(): void {
     gameLoop.stop();
     inputManager.dispose();
     debugOverlay.dispose();
-    craft.dispose();
+    bird.dispose();
     arena.dispose();
     renderer.dispose();
   });
