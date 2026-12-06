@@ -11,6 +11,7 @@ const PREVENT_DEFAULT_CODES = new Set<string>([
   'ArrowLeft',
   'ArrowRight',
   'F3',
+  'F4',
 ]);
 
 /**
@@ -19,6 +20,7 @@ const PREVENT_DEFAULT_CODES = new Set<string>([
  * - Space: wing flap
  * - J/L/I/K or Q/E: right stick camera orbit equivalent
  * - V: toggle Y-axis inversion
+ * - H / F4: toggle hitbox visualization
  * - F3: toggle debug overlay
  */
 export class KeyboardReader {
@@ -31,6 +33,7 @@ export class KeyboardReader {
     flapHeld: false,
     invertYHeld: false,
     debugToggleHeld: false,
+    hitboxToggleHeld: false,
     anyActive: false,
   };
 
@@ -94,6 +97,7 @@ export class KeyboardReader {
     const flapHeld = this.isDown('Space');
     const invertYHeld = this.isDown('KeyV');
     const debugToggleHeld = this.isDown('F3');
+    const hitboxToggleHeld = this.isDown('KeyH') || this.isDown('F4');
 
     this.snapshot.leftX = leftX;
     this.snapshot.leftY = leftY;
@@ -102,6 +106,7 @@ export class KeyboardReader {
     this.snapshot.flapHeld = flapHeld;
     this.snapshot.invertYHeld = invertYHeld;
     this.snapshot.debugToggleHeld = debugToggleHeld;
+    this.snapshot.hitboxToggleHeld = hitboxToggleHeld;
     this.snapshot.anyActive =
       leftX !== 0 ||
       leftY !== 0 ||
@@ -109,7 +114,8 @@ export class KeyboardReader {
       rightY !== 0 ||
       flapHeld ||
       invertYHeld ||
-      debugToggleHeld;
+      debugToggleHeld ||
+      hitboxToggleHeld;
 
     return this.snapshot;
   }

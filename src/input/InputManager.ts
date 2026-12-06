@@ -30,6 +30,7 @@ export class InputManager {
   private prevFlapPressed = false;
   private prevInvertYHeld = false;
   private prevDebugHeld = false;
+  private prevHitboxHeld = false;
 
   private readonly state: FlightInputState;
 
@@ -56,6 +57,7 @@ export class InputManager {
       flapStrength: 0,
       toggleInvertYJustPressed: false,
       toggleDebugJustPressed: false,
+      toggleHitboxesJustPressed: false,
       activeDevice: this.activeDevice,
       invertY: this.config.invertY,
       deadzone: this.config.leftDeadzone,
@@ -99,6 +101,7 @@ export class InputManager {
         gpRightFiltered.magnitude > 0 ||
         gp.buttonA ||
         rtResult.pressed ||
+        gp.buttonX ||
         gp.buttonY ||
         gp.buttonView);
 
@@ -122,6 +125,11 @@ export class InputManager {
     const debugHeld = gp.buttonView || kb.debugToggleHeld;
     const toggleDebugJustPressed = debugHeld && !this.prevDebugHeld;
     this.prevDebugHeld = debugHeld;
+
+    // Handle hitbox visualization toggle (Gamepad X or Keyboard H / F4).
+    const hitboxHeld = gp.buttonX || kb.hitboxToggleHeld;
+    const toggleHitboxesJustPressed = hitboxHeld && !this.prevHitboxHeld;
+    this.prevHitboxHeld = hitboxHeld;
 
     // Select stick vectors from active device (with seamless fallback if the other is active).
     const useGamepadSticks =
@@ -164,6 +172,7 @@ export class InputManager {
     this.state.flapStrength = flapStrength;
     this.state.toggleInvertYJustPressed = toggleInvertYJustPressed;
     this.state.toggleDebugJustPressed = toggleDebugJustPressed;
+    this.state.toggleHitboxesJustPressed = toggleHitboxesJustPressed;
     this.state.activeDevice = this.activeDevice;
     this.state.invertY = this.config.invertY;
     this.state.deadzone = this.config.leftDeadzone;

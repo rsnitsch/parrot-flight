@@ -4,6 +4,7 @@ import type { FlightInputState } from '../input/InputTypes.ts';
 
 export interface DebugOverlayCallbacks {
   onToggleInvertY: () => void;
+  initialVisible?: boolean;
 }
 
 const STICK_CANVAS_SIZE = 96;
@@ -34,11 +35,13 @@ export class InputDebugOverlay {
   private readonly invertBtnEl: HTMLButtonElement;
   private readonly perfEl: HTMLElement;
 
-  private visible = true;
+  private visible: boolean;
 
   constructor(container: HTMLElement, callbacks: DebugOverlayCallbacks) {
+    this.visible = callbacks.initialVisible ?? true;
     this.root = document.createElement('div');
     this.root.style.cssText = [
+      `display: ${this.visible ? 'block' : 'none'}`,
       'position: fixed',
       'top: 12px',
       'left: 12px',
@@ -100,7 +103,7 @@ export class InputDebugOverlay {
       </div>
 
       <div style="margin-top:6px;font-size:10.5px;color:#8aa4ba;">
-        WASD/Arrows: Fly · Space/A/RT: Flap · IJKL/QE/R-Stick: Cam · V/Y: Invert Y · F3/View: Hide
+        WASD/Arrows: Fly · Space/A/RT: Flap · IJKL/QE/R-Stick: Cam · V/Y: Invert Y · H/X: Hitboxes · F3/View: Hide
       </div>
     `;
 
