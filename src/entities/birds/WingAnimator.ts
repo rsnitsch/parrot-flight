@@ -14,12 +14,16 @@ export interface BirdRigJoints {
   tailPivot: THREE.Group;
   tailFeathers: THREE.Object3D[];
   tailBaseYawOffsets: number[];
+  /** Optional head crest pivot (used by Cockatoo to flare its yellow crest on flaps). */
+  crestPivot?: THREE.Group;
+  crestFeathers?: THREE.Object3D[];
+  crestBasePitchOffsets?: number[];
 }
 
 /**
  * Drives two-joint wing articulation (shoulder + outer wing with phase lag),
  * cruise maintenance beats, manual flap impulses, dive-glide dihedral pose,
- * tail spread/banking, and subtle buoyant body bobbing.
+ * tail spread/banking, subtle buoyant body bobbing, and Cockatoo crest flaring.
  */
 export class WingAnimator {
   private readonly joints: BirdRigJoints;
@@ -36,6 +40,7 @@ export class WingAnimator {
   private currentTailSpread = 1;
   private currentTailPitch = 0;
   private currentTailRoll = 0;
+  private currentCrestRaise = 0.2;
 
   constructor(joints: BirdRigJoints, params: BirdWingAnimationParams) {
     this.joints = joints;
@@ -151,5 +156,47 @@ export class WingAnimator {
     for (let i = 0; i < feathers.length; i++) {
       feathers[i].rotation.y = baseOffsets[i] * this.currentTailSpread;
     }
+
+    // 6. Optional head crest articulation (Cockatoo crest flares proudly on wing flaps & climbs).
+    if (this.joints.crestPivot) {
+      const climbFactor = THREE.MathUtils.clamp(state.pitch / 0.5, 0, 1);
+      const targetCrestRaise = THREE.MathUtils.clamp(
+        0.18 + this.flapBlend * 0.82 + turnIntensity * 0.25 + climbFactor * 0.25 - diveFactor * 0.16,
+        0,
+        1,
+      );
+      const crestRate = targetCrestRaise > this.currentCrestRaise ? 14 : 4.2;
+      const crestAlpha = 1 - Math.exp(-crestRate * dt);
+      this.currentCrestRaise = THREE.MathUtils.lerp(
+        this.currentCrestRaise,
+        targetCrestRaise,
+        crestAlpha,
+      );
+
+      // Rotate crest pivot forward/upward around local X as it erects.
+      this.joints.crestPivot.rotation.x = THREE.MathUtils.lerp(
+        -0.55,
+        0.22,
+        this.currentCrestRaise,
+      );
+
+      const crestFeathers = this.joints.crestFeathers;
+      const crestOffsets = this.joints.crestBasePitchOffsets;
+      if (crestFeathers && crestOffsets) {
+        const fanScale = THREE.MathUtils.lerp(0.55, 1.38, this.currentCrestRaise);
+        for (let i = 0; i < crestFeathers.length; i++) {
+          crestFeathers[i].rotation.x = crestOffsets[i] * fanScale;
+        }
+      }
+    }
+  }
+
+  /**
+   * Triggers a single expressive flap stroke (used for live Bird Select previews).
+   */
+  public triggerPreviewFlap(strength = 0.9): void {
+    this.flapActive = true;
+    this.flapPhase = 0;
+    this.flapStrength = THREE.MathUtils.clamp(strength, 0.55, 1);
   }
 }

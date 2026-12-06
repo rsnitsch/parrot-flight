@@ -1,20 +1,26 @@
 import * as THREE from 'three';
+import { AudioSystem } from './engine/AudioSystem.ts';
 import { FollowCamera } from './engine/FollowCamera.ts';
 import { GameLoop } from './engine/GameLoop.ts';
 import { HitboxDebugRenderer } from './engine/HitboxDebugRenderer.ts';
 import { Renderer } from './engine/Renderer.ts';
 import { CollectiblesManager } from './entities/CollectiblesManager.ts';
-import { SCARLET_MACAW_CONFIG } from './entities/birds/BirdSpecies.ts';
+import {
+  DEFAULT_BIRD_SPECIES_ID,
+  getBirdSpeciesConfig,
+  type BirdSpeciesId,
+} from './entities/birds/BirdSpecies.ts';
 import { ProceduralBird } from './entities/birds/ProceduralBird.ts';
 import { WingAnimator } from './entities/birds/WingAnimator.ts';
 import {
   CollisionResolver,
   type WorldCollisionQuery,
 } from './flightPhysics/CollisionResolver.ts';
-import { createFlightConfig } from './flightPhysics/FlightConfig.ts';
+import { createFlightConfig, type FlightConfig } from './flightPhysics/FlightConfig.ts';
 import { FlightDynamics } from './flightPhysics/FlightDynamics.ts';
 import { createInitialFlightState } from './flightPhysics/FlightState.ts';
 import { InputManager } from './input/InputManager.ts';
+import { BirdSelectMenu } from './ui/BirdSelectMenu.ts';
 import { HudOverlay } from './ui/HudOverlay.ts';
 import { InputDebugOverlay } from './ui/InputDebugOverlay.ts';
 import { Atmosphere } from './world/Atmosphere.ts';
@@ -26,10 +32,10 @@ import { RiverWater } from './world/RiverWater.ts';
 const BIRD_COLLIDER_RADIUS = 0.42;
 
 /**
- * Milestone 3 bootstrap: playable procedural Jungle Biome featuring vertex-colored
- * FBM hills, winding turquoise river, InstancedMesh rainforest/palm groves,
- * tropical lighting & distance fog, soft collision bounce, golden rings & tropical
- * fruits, kid-friendly HUD counters, and toggleable hitbox/input debug views.
+ * Milestone 4 bootstrap: complete Parrot Flight experience featuring procedural
+ * Web Audio SFX & jungle ambience, controller-navigable Start/Pause Bird Select
+ * menu (Hyacinth Macaw default, Scarlet Macaw, Toco Toucan, Sulphur Cockatoo),
+ * live 3D bird preview showcase, and plug-and-play BiomeRegistry readiness.
  */
 function bootstrap(): void {
   const container = document.getElementById('app');
@@ -49,8 +55,9 @@ function bootstrap(): void {
   );
 
   const renderer = new Renderer(container, camera);
+  const audio = new AudioSystem();
 
-  // Build procedural jungle world & atmosphere.
+  // Build procedural world & atmosphere from the active BiomeDefinition.
   const atmosphere = new Atmosphere(scene, biome);
   const terrain = new JungleTerrain(biome);
   scene.add(terrain.mesh);
@@ -73,18 +80,19 @@ function bootstrap(): void {
     queryObstacles: (x, z, radius, out) => foliage.queryObstacles(x, z, radius, out),
   };
 
-  const species = SCARLET_MACAW_CONFIG;
-  const flightConfig = createFlightConfig(
-    {
-      arenaHalfExtent: biome.terrain.playableHalfExtent,
-      maxAltitude: 118,
-      minAltitude: 0.85,
-      bounceUpwardBoost: 2.1,
-      bounceMinPitchRad: 0.07,
-      bounceGraceDuration: 0.14,
-    },
-    species.flightModifiers,
-  );
+  const baseFlightOverrides: Partial<FlightConfig> = {
+    arenaHalfExtent: biome.terrain.playableHalfExtent,
+    maxAltitude: 118,
+    minAltitude: 0.85,
+    bounceUpwardBoost: 2.1,
+    bounceMinPitchRad: 0.07,
+    bounceGraceDuration: 0.14,
+  };
+
+  let currentSpeciesId: BirdSpeciesId = DEFAULT_BIRD_SPECIES_ID;
+  const initialSpecies = getBirdSpeciesConfig(currentSpeciesId);
+
+  const flightConfig = createFlightConfig(baseFlightOverrides, initialSpecies.flightModifiers);
   const flightDynamics = new FlightDynamics(flightConfig);
   const collisionResolver = new CollisionResolver({
     birdRadius: BIRD_COLLIDER_RADIUS,
@@ -113,17 +121,12 @@ function bootstrap(): void {
   };
   const flightState = createInitialFlightState(spawnPos, flightConfig.cruiseSpeed);
 
-  const bird = new ProceduralBird(species);
-  const wingAnimator = new WingAnimator(bird.joints, species.wingAnim);
+  let bird = new ProceduralBird(initialSpecies);
+  let wingAnimator = new WingAnimator(bird.joints, initialSpecies.wingAnim);
   bird.syncTransform(flightState, 1);
   scene.add(bird.group);
 
   const followCamera = new FollowCamera(camera);
-  const initialCamGround = Math.max(
-    terrain.sampleHeight(spawnPos.x, spawnPos.z + 8.6),
-    terrain.getWaterLevel(),
-  );
-  followCamera.snapToTarget(flightState, flightDynamics.getConfig(), initialCamGround);
 
   const inputManager = new InputManager({
     leftDeadzone: 0.15,
@@ -135,12 +138,90 @@ function bootstrap(): void {
     inputManager.setInvertY(!inputManager.getInvertY());
   };
 
+  const toggleMute = (): void => {
+    audio.unlock();
+    audio.toggleMute();
+  };
+
+  const setBirdSpecies = (speciesId: BirdSpeciesId, playPreviewFeedback: boolean): void => {
+    if (speciesId === currentSpeciesId) {
+      return;
+    }
+    currentSpeciesId = speciesId;
+    const nextSpecies = getBirdSpeciesConfig(speciesId);
+
+    scene.remove(bird.group);
+    bird.dispose();
+
+    bird = new ProceduralBird(nextSpecies);
+    wingAnimator = new WingAnimator(bird.joints, nextSpecies.wingAnim);
+    bird.syncTransform(flightState, 1);
+    scene.add(bird.group);
+
+    const updatedConfig = createFlightConfig(baseFlightOverrides, nextSpecies.flightModifiers);
+    flightDynamics.setConfig(updatedConfig);
+    flightState.speed = THREE.MathUtils.clamp(
+      flightState.speed,
+      updatedConfig.minSpeed,
+      updatedConfig.maxSpeed,
+    );
+
+    if (playPreviewFeedback) {
+      wingAnimator.triggerPreviewFlap(0.95);
+      audio.unlock();
+      audio.playUiMove();
+      audio.playFlap(0.65);
+    }
+  };
+
+  let menuPreviewTime = 0;
+
+  const openPauseMenu = (): void => {
+    audio.unlock();
+    audio.playUiMove();
+    birdSelectMenu.open('pause', currentSpeciesId);
+    hudOverlay.setVisible(false);
+  };
+
+  const startOrResumeFlight = (): void => {
+    audio.unlock();
+    audio.playUiConfirm();
+    birdSelectMenu.close();
+    hudOverlay.setVisible(true);
+
+    // Sync previous transform to current so there is no interpolation jump on resume.
+    flightState.previousPosition.x = flightState.position.x;
+    flightState.previousPosition.y = flightState.position.y;
+    flightState.previousPosition.z = flightState.position.z;
+    flightState.previousYaw = flightState.yaw;
+    flightState.previousPitch = flightState.pitch;
+    flightState.previousRoll = flightState.roll;
+  };
+
   const hudOverlay = new HudOverlay(container, {
     onToggleInvertY: toggleInvertY,
     onToggleHitboxes: () => {
       hitboxDebug.toggleVisible();
     },
+    onToggleMute: toggleMute,
+    onOpenMenu: openPauseMenu,
   });
+  hudOverlay.setVisible(false);
+
+  const birdSelectMenu = new BirdSelectMenu(
+    container,
+    currentSpeciesId,
+    biomeRegistry.list(),
+    {
+      onSelectSpecies: (speciesId) => {
+        setBirdSpecies(speciesId, true);
+      },
+      onConfirm: startOrResumeFlight,
+      onToggleInvertY: toggleInvertY,
+      onToggleMute: toggleMute,
+    },
+  );
+  birdSelectMenu.open('start', currentSpeciesId);
 
   // Debug overlay remains toggleable via F3 (Keyboard) or View/Select (Gamepad).
   const debugOverlay = new InputDebugOverlay(container, {
@@ -157,17 +238,62 @@ function bootstrap(): void {
     collectibles.getScore(),
     latestInput.invertY,
     hitboxDebug.isVisible(),
+    audio.isMuted(),
     latestInput.activeDevice,
     0,
   );
+  birdSelectMenu.syncState(
+    latestInput.invertY,
+    audio.isMuted(),
+    latestInput.activeDevice,
+  );
+
+  // Place camera smoothly into the live bird preview framing at startup.
+  followCamera.updateMenuPreview(flightState, 0, 1 / 60, spawnGround);
 
   const gameLoop = new GameLoop({
     onFixedUpdate: (fixedDt) => {
       latestInput = inputManager.poll();
 
+      // Unlock Web Audio on any controller button press as well as keyboard/mouse.
+      if (
+        latestInput.flapJustPressed ||
+        latestInput.menuConfirmJustPressed ||
+        latestInput.toggleMenuJustPressed ||
+        latestInput.menuNavX !== 0
+      ) {
+        audio.unlock();
+      }
+
       if (latestInput.toggleDebugJustPressed) {
         debugOverlay.toggleVisible();
       }
+
+      const menuOpen = birdSelectMenu.isVisible();
+      if (menuOpen) {
+        menuPreviewTime += fixedDt;
+        birdSelectMenu.handleInput(latestInput);
+
+        // Keep wings gently hovering during the live 3D showcase preview.
+        flightState.flappedThisStep = false;
+        flightState.bouncedThisStep = false;
+        flightState.isDiving = false;
+        flightState.isGliding = false;
+        wingAnimator.update(flightState, fixedDt);
+
+        audio.updateFlightAmbience(0.1, true, fixedDt);
+        return;
+      }
+
+      if (latestInput.toggleMenuJustPressed) {
+        openPauseMenu();
+        return;
+      }
+
+      if (latestInput.toggleMuteJustPressed) {
+        toggleMute();
+      }
+
       if (latestInput.toggleHitboxesJustPressed) {
         hitboxDebug.toggleVisible();
       }
@@ -175,18 +301,31 @@ function bootstrap(): void {
       // Pass -1000 floor to FlightDynamics so CollisionResolver handles sloped terrain,
       // river water, and SpatialGrid tree colliders with upward-biased bounce normals.
       flightDynamics.step(flightState, latestInput, fixedDt, -1000);
-      collisionResolver.resolve(
+      const collisionResult = collisionResolver.resolve(
         flightState,
         flightDynamics.getConfig(),
         worldCollision,
         fixedDt,
       );
 
+      if (flightState.flappedThisStep) {
+        audio.playFlap(flightState.lastFlapStrength);
+      }
+
+      if (collisionResult.collided && collisionResult.surface) {
+        audio.playBounce(collisionResult.surface);
+      }
+
       collectibles.checkPickups(
         flightState.previousPosition,
         flightState.position,
         (event) => {
+          const allDone =
+            event.score.ringsCollected >= event.score.totalRings &&
+            event.score.fruitsCollected >= event.score.totalFruits &&
+            event.score.totalRings + event.score.totalFruits > 0;
           hudOverlay.notifyPickup(event.kind, event.score);
+          audio.playPickup(event.kind, allDone);
         },
       );
 
@@ -197,6 +336,14 @@ function bootstrap(): void {
         fixedDt,
       );
 
+      const cfg = flightDynamics.getConfig();
+      const speedNorm = THREE.MathUtils.clamp(
+        (flightState.speed - cfg.minSpeed) / Math.max(0.01, cfg.maxSpeed - cfg.minSpeed),
+        0,
+        1,
+      );
+      audio.updateFlightAmbience(speedNorm, false, fixedDt);
+
       focusPos.set(
         flightState.position.x,
         flightState.position.y,
@@ -205,7 +352,8 @@ function bootstrap(): void {
       atmosphere.updateFocus(focusPos);
     },
     onRender: (alpha, frameDt, loopStats) => {
-      bird.syncTransform(flightState, alpha);
+      const menuOpen = birdSelectMenu.isVisible();
+      bird.syncTransform(flightState, menuOpen ? 1 : alpha);
 
       const camFloor = collisionResolver.sampleCameraFloorHeight(
         camera.position.x,
@@ -214,26 +362,42 @@ function bootstrap(): void {
         bird.group.position.z,
         worldCollision,
       );
-      followCamera.update(
-        flightState,
-        flightDynamics.getConfig(),
-        alpha,
-        frameDt,
-        camFloor,
-      );
+
+      if (menuOpen) {
+        followCamera.updateMenuPreview(flightState, menuPreviewTime, frameDt, camFloor);
+      } else {
+        followCamera.update(
+          flightState,
+          flightDynamics.getConfig(),
+          alpha,
+          frameDt,
+          camFloor,
+        );
+      }
 
       riverWater.update(frameDt);
       collectibles.updateVisuals(frameDt);
-      hitboxDebug.update(flightState, collectibles, alpha, frameDt);
+      hitboxDebug.update(flightState, collectibles, menuOpen ? 1 : alpha, frameDt);
 
       renderer.render(scene);
-      hudOverlay.update(
-        collectibles.getScore(),
-        latestInput.invertY,
-        hitboxDebug.isVisible(),
-        latestInput.activeDevice,
-        frameDt,
-      );
+
+      if (menuOpen) {
+        birdSelectMenu.syncState(
+          latestInput.invertY,
+          audio.isMuted(),
+          latestInput.activeDevice,
+        );
+      } else {
+        hudOverlay.update(
+          collectibles.getScore(),
+          latestInput.invertY,
+          hitboxDebug.isVisible(),
+          audio.isMuted(),
+          latestInput.activeDevice,
+          frameDt,
+        );
+      }
+
       debugOverlay.update(latestInput, loopStats, renderer.getStats());
     },
   });
@@ -242,7 +406,9 @@ function bootstrap(): void {
 
   window.addEventListener('beforeunload', () => {
     gameLoop.stop();
+    audio.dispose();
     inputManager.dispose();
+    birdSelectMenu.dispose();
     hudOverlay.dispose();
     debugOverlay.dispose();
     bird.dispose();

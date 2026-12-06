@@ -233,4 +233,63 @@ export class FollowCamera {
       this.camera.updateProjectionMatrix();
     }
   }
+
+  /**
+   * Gently orbits the camera around a front-3/4 showcase angle while the
+   * Bird Select Menu is open so players can inspect each species up close.
+   */
+  public updateMenuPreview(
+    state: FlightState,
+    previewTime: number,
+    frameDt: number,
+    groundHeight = 0,
+  ): void {
+    const safeDt = Math.max(frameDt, 1 / 240);
+    const birdX = state.position.x;
+    const birdY = state.position.y;
+    const birdZ = state.position.z;
+
+    // Showcase the bird from the front-left / front-right 3/4 view so beak,
+    // eye rings, chest, and crest are clearly visible above the bottom menu dock.
+    const orbitAngle = state.yaw + Math.PI + Math.sin(previewTime * 0.42) * 0.62;
+    const distance = 4.35;
+    const elevation = 0.24 + Math.sin(previewTime * 0.65) * 0.06;
+
+    const horizDist = Math.cos(elevation) * distance;
+    const desiredY = Math.max(
+      groundHeight + this.config.minGroundClearance,
+      birdY + Math.sin(elevation) * distance + 0.15,
+    );
+
+    this.desiredPos.set(
+      birdX + Math.sin(orbitAngle) * horizDist,
+      desiredY,
+      birdZ + Math.cos(orbitAngle) * horizDist,
+    );
+
+    // Offset look-at slightly downward so the bird sits comfortably in the upper half of the frame.
+    this.desiredLookAt.set(birdX, birdY - 0.42, birdZ);
+
+    if (!this.initialized) {
+      this.camera.position.copy(this.desiredPos);
+      this.smoothedLookAt.copy(this.desiredLookAt);
+      this.initialized = true;
+    } else {
+      const alpha = 1 - Math.exp(-5.5 * safeDt);
+      this.camera.position.lerp(this.desiredPos, alpha);
+      this.smoothedLookAt.lerp(this.desiredLookAt, alpha);
+    }
+
+    this.camera.lookAt(this.smoothedLookAt);
+
+    // Gently settle FOV to a flattering portrait lens angle.
+    const targetFov = 54;
+    const fovAlpha = 1 - Math.exp(-4.5 * safeDt);
+    const nextFov = THREE.MathUtils.lerp(this.currentFov, targetFov, fovAlpha);
+    if (Math.abs(nextFov - this.currentFov) > 0.01) {
+      this.currentFov = nextFov;
+      this.camera.fov = nextFov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
 }

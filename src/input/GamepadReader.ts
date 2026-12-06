@@ -10,10 +10,18 @@ const XBOX_MAPPING = {
   RIGHT_STICK_X: 2,
   RIGHT_STICK_Y: 3,
   BUTTON_A: 0,
+  BUTTON_B: 1,
   BUTTON_X: 2,
   BUTTON_Y: 3,
+  BUTTON_LB: 4,
+  BUTTON_RB: 5,
   TRIGGER_RT: 7,
   BUTTON_VIEW: 8,
+  BUTTON_MENU: 9,
+  DPAD_UP: 12,
+  DPAD_DOWN: 13,
+  DPAD_LEFT: 14,
+  DPAD_RIGHT: 15,
 } as const;
 
 /**
@@ -32,10 +40,18 @@ export class GamepadReader {
     rightRawX: 0,
     rightRawY: 0,
     buttonA: false,
+    buttonB: false,
     triggerRT: 0,
     buttonX: false,
     buttonY: false,
+    buttonLB: false,
+    buttonRB: false,
     buttonView: false,
+    buttonMenu: false,
+    dpadUp: false,
+    dpadDown: false,
+    dpadLeft: false,
+    dpadRight: false,
   };
 
   private readonly onConnected = (event: GamepadEvent): void => {
@@ -81,10 +97,18 @@ export class GamepadReader {
     this.snapshot.rightRawX = axes[XBOX_MAPPING.RIGHT_STICK_X] ?? 0;
     this.snapshot.rightRawY = axes[XBOX_MAPPING.RIGHT_STICK_Y] ?? 0;
     this.snapshot.buttonA = Boolean(buttons[XBOX_MAPPING.BUTTON_A]?.pressed);
+    this.snapshot.buttonB = Boolean(buttons[XBOX_MAPPING.BUTTON_B]?.pressed);
     this.snapshot.triggerRT = buttons[XBOX_MAPPING.TRIGGER_RT]?.value ?? 0;
     this.snapshot.buttonX = Boolean(buttons[XBOX_MAPPING.BUTTON_X]?.pressed);
     this.snapshot.buttonY = Boolean(buttons[XBOX_MAPPING.BUTTON_Y]?.pressed);
+    this.snapshot.buttonLB = Boolean(buttons[XBOX_MAPPING.BUTTON_LB]?.pressed);
+    this.snapshot.buttonRB = Boolean(buttons[XBOX_MAPPING.BUTTON_RB]?.pressed);
     this.snapshot.buttonView = Boolean(buttons[XBOX_MAPPING.BUTTON_VIEW]?.pressed);
+    this.snapshot.buttonMenu = Boolean(buttons[XBOX_MAPPING.BUTTON_MENU]?.pressed);
+    this.snapshot.dpadUp = Boolean(buttons[XBOX_MAPPING.DPAD_UP]?.pressed);
+    this.snapshot.dpadDown = Boolean(buttons[XBOX_MAPPING.DPAD_DOWN]?.pressed);
+    this.snapshot.dpadLeft = Boolean(buttons[XBOX_MAPPING.DPAD_LEFT]?.pressed);
+    this.snapshot.dpadRight = Boolean(buttons[XBOX_MAPPING.DPAD_RIGHT]?.pressed);
 
     return this.snapshot;
   }
@@ -143,9 +167,17 @@ export class GamepadReader {
     this.snapshot.rightRawX = 0;
     this.snapshot.rightRawY = 0;
     this.snapshot.buttonA = false;
+    this.snapshot.buttonB = false;
     this.snapshot.triggerRT = 0;
     this.snapshot.buttonX = false;
     this.snapshot.buttonY = false;
+    this.snapshot.buttonLB = false;
+    this.snapshot.buttonRB = false;
     this.snapshot.buttonView = false;
+    this.snapshot.buttonMenu = false;
+    this.snapshot.dpadUp = false;
+    this.snapshot.dpadDown = false;
+    this.snapshot.dpadLeft = false;
+    this.snapshot.dpadRight = false;
   }
 }
