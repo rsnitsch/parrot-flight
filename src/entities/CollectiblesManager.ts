@@ -462,9 +462,12 @@ export class CollectiblesManager {
       const obsCount = foliage.queryObstacles(x, z, 9.5, scratchObs);
       for (let k = 0; k < obsCount; k++) {
         const obs = scratchObs[k];
-        const d = Math.hypot(x - obs.x, z - obs.z);
+        const cx = obs.crownX ?? obs.x;
+        const cz = obs.crownZ ?? obs.z;
+        const crownHalfY = obs.crownRadiusY ?? obs.crownRadius;
+        const d = Math.hypot(x - cx, z - cz);
         if (d < obs.crownRadius + 5.0) {
-          y = Math.max(y, obs.crownY + obs.crownRadius + 4.8);
+          y = Math.max(y, obs.crownY + crownHalfY + 5.8);
         }
       }
       loopPoints.push({ x, y, z });
@@ -504,13 +507,14 @@ export class CollectiblesManager {
     while (fruits.length < canopyTarget && treeAttempts < canopyTarget * 10) {
       treeAttempts++;
       const tree = trees[rng.int(0, trees.length - 1)];
-      if (Math.hypot(tree.x, tree.z) > biome.terrain.softBoundaryStart - 25) {
+      const x = tree.crownX ?? tree.x;
+      const z = tree.crownZ ?? tree.z;
+      if (Math.hypot(x, z) > biome.terrain.softBoundaryStart - 25) {
         continue;
       }
 
-      const x = tree.x;
-      const z = tree.z;
-      const y = tree.crownY + tree.crownRadius + 2.5;
+      const crownHalfY = tree.crownRadiusY ?? tree.crownRadius;
+      const y = tree.crownY + crownHalfY + 3.2;
 
       if (this.isTooCloseToExistingFruit(fruits, x, z, 28)) {
         continue;
@@ -547,8 +551,11 @@ export class CollectiblesManager {
       const obsCount = foliage.queryObstacles(x, z, 6.0, scratchObs);
       for (let k = 0; k < obsCount; k++) {
         const obs = scratchObs[k];
-        if (Math.hypot(x - obs.x, z - obs.z) < obs.crownRadius + 3.0) {
-          y = Math.max(y, obs.crownY + obs.crownRadius + 2.4);
+        const cx = obs.crownX ?? obs.x;
+        const cz = obs.crownZ ?? obs.z;
+        const crownHalfY = obs.crownRadiusY ?? obs.crownRadius;
+        if (Math.hypot(x - cx, z - cz) < obs.crownRadius + 3.0) {
+          y = Math.max(y, obs.crownY + crownHalfY + 3.0);
         }
       }
 

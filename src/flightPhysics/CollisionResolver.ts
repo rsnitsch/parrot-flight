@@ -5,7 +5,8 @@ export type CollisionSurfaceType = 'terrain' | 'water' | 'tree';
 
 /**
  * Pure data representation of a tree or boulder collider stored in the world's SpatialGrid.
- * Kept free of Three.js dependencies so collision math is directly unit-testable.
+ * Supports oblate ellipsoid canopies (`crownRadius` in XZ, `crownRadiusY` in Y) and
+ * optional leaning crown offsets (`crownX`, `crownZ`) so colliders fit visual foliage tightly.
  */
 export interface TreeCollider {
   x: number;
@@ -15,10 +16,16 @@ export interface TreeCollider {
   trunkHeight: number;
   /** Radius of vertical trunk cylinder (0 if none). */
   trunkRadius: number;
-  /** World Y center of spherical foliage crown or boulder volume. */
+  /** Optional world X center of foliage crown if leaning (defaults to x). */
+  crownX?: number;
+  /** World Y center of oblate foliage crown or boulder volume. */
   crownY: number;
-  /** Radius of spherical foliage crown or boulder volume (0 if none). */
+  /** Optional world Z center of foliage crown if leaning (defaults to z). */
+  crownZ?: number;
+  /** Horizontal XZ radius of foliage crown or boulder volume (0 if none). */
   crownRadius: number;
+  /** Vertical Y half-height of oblate foliage crown (defaults to crownRadius). */
+  crownRadiusY?: number;
 }
 
 /**
@@ -43,7 +50,7 @@ export interface CollisionResolutionResult {
 }
 
 export interface CollisionResolverOptions {
-  /** Bounding sphere radius of the bird in meters (default 0.9). */
+  /** Tight body bounding radius of the bird in meters (default 0.42). */
   birdRadius?: number;
   /** Distance from world center where gentle turn-back steering begins (meters). */
   softBoundaryStart?: number;
@@ -62,9 +69,16 @@ function wrapAnglePi(angle: number): number {
 }
 
 /**
+ * Maximum horizontal yaw nudge (radians) applied in a single physics tick during
+ * a side/trunk glance so the bird and chase camera never whip violently sideways.
+ */
+const MAX_GLANCE_YAW_STEP_RAD = 0.14;
+
+/**
  * Kid-friendly soft collision & world-boundary resolver:
- * - No crash, no game over, no getting stuck in trees or hillsides.
- * - Upward-biased bounce normals (normal.y >= 0.6) with pitch recovery and grace timer.
+ * - Tight oblate canopy & trunk bounds so close flybys (0.5m+) never trigger phantom hits.
+ * - Treetop brushes apply a gentle upward cushion with ZERO horizontal yaw spin.
+ * - Direct trunk/side hits glide tangentially forward around the tree without camera whip.
  * - Gentle automatic turn-back guidance near the outer edge of the ~800m x 800m jungle.
  */
 export class CollisionResolver {
@@ -81,7 +95,7 @@ export class CollisionResolver {
   };
 
   constructor(options?: CollisionResolverOptions) {
-    this.birdRadius = options?.birdRadius ?? 0.9;
+    this.birdRadius = options?.birdRadius ?? 0.42;
     this.softBoundaryStart = options?.softBoundaryStart ?? 330;
   }
 
@@ -103,8 +117,8 @@ export class CollisionResolver {
     // 1. Gentle turn-back guidance near the outer perimeter of the playable jungle.
     this.applySoftBoundaryGuidance(state, config, dt);
 
-    // 2. Broadphase + narrowphase against nearby tree trunks, canopies, and boulders.
-    const queryRadius = this.birdRadius + 9.5;
+    // 2. Broadphase + narrowphase against nearby tree trunks, oblate canopies, and boulders.
+    const queryRadius = this.birdRadius + 8.5;
     const count = world.queryObstacles(
       state.position.x,
       state.position.z,
@@ -127,11 +141,11 @@ export class CollisionResolver {
     const waterY = world.getWaterLevel();
 
     const terrainFloorY = terrainY + Math.max(config.minAltitude, this.birdRadius);
-    const waterFloorY = waterY + Math.max(1.1, this.birdRadius);
+    const waterFloorY = waterY + Math.max(0.75, this.birdRadius + 0.2);
 
     if (overWater && waterFloorY >= terrainFloorY && state.position.y < waterFloorY) {
       state.position.y = waterFloorY;
-      this.applyUpwardBounce(state, config, 0, 1, 0, 'water');
+      this.applyUpwardBounce(state, config, 0, 1, 0, 0.85, 'water');
     } else if (state.position.y < terrainFloorY) {
       state.position.y = terrainFloorY;
       world.sampleTerrainNormal(state.position.x, state.position.z, this.scratchNormal);
@@ -141,6 +155,7 @@ export class CollisionResolver {
         this.scratchNormal.x,
         this.scratchNormal.y,
         this.scratchNormal.z,
+        0.9,
         'terrain',
       );
     }
@@ -187,30 +202,54 @@ export class CollisionResolver {
   ): boolean {
     let hit = false;
 
-    // A. Spherical foliage crown / boulder check.
+    // A. Oblate ellipsoid foliage crown / boulder check.
     if (obs.crownRadius > 0) {
-      const dx = state.position.x - obs.x;
-      const dy = state.position.y - obs.crownY;
-      const dz = state.position.z - obs.z;
-      const minDist = obs.crownRadius + this.birdRadius;
-      const distSq = dx * dx + dy * dy + dz * dz;
+      const cx = obs.crownX ?? obs.x;
+      const cy = obs.crownY;
+      const cz = obs.crownZ ?? obs.z;
 
-      if (distSq < minDist * minDist) {
-        const dist = Math.sqrt(distSq);
+      const rx = obs.crownRadius + this.birdRadius;
+      const ry = (obs.crownRadiusY ?? obs.crownRadius) + this.birdRadius;
+
+      const dx = state.position.x - cx;
+      const dy = state.position.y - cy;
+      const dz = state.position.z - cz;
+
+      const ux = dx / rx;
+      const uy = dy / ry;
+      const uz = dz / rx;
+      const uSq = ux * ux + uy * uy + uz * uz;
+
+      if (uSq < 1) {
+        const uLen = Math.sqrt(uSq);
+        const penetration = 1 - uLen;
+
         let nx = 0;
         let ny = 1;
         let nz = 0;
-        if (dist > 1e-5) {
-          nx = dx / dist;
-          ny = dy / dist;
-          nz = dz / dist;
-        }
-        const pushDist = minDist + 0.04;
-        state.position.x = obs.x + nx * pushDist;
-        state.position.y = obs.crownY + ny * pushDist;
-        state.position.z = obs.z + nz * pushDist;
 
-        this.applyUpwardBounce(state, config, nx, ny, nz, 'tree');
+        if (uLen > 1e-5) {
+          // Push smoothly right onto the ellipsoid boundary (+1.5cm margin).
+          const surfaceScale = 1.005 / uLen;
+          state.position.x = cx + dx * surfaceScale;
+          state.position.y = cy + dy * surfaceScale;
+          state.position.z = cz + dz * surfaceScale;
+
+          // True outward surface normal of the ellipsoid: gradient (dx/rx^2, dy/ry^2, dz/rx^2).
+          const gx = ux / rx;
+          const gy = uy / ry;
+          const gz = uz / rx;
+          const gInv = 1 / Math.max(1e-6, Math.hypot(gx, gy, gz));
+          nx = gx * gInv;
+          ny = gy * gInv;
+          nz = gz * gInv;
+        } else {
+          state.position.y = cy + ry + 0.02;
+        }
+
+        // Scale lift softly with penetration depth so light leaf grazes feel cushioned.
+        const impactScale = clamp(0.48 + penetration * 1.6, 0.48, 1.0);
+        this.applyUpwardBounce(state, config, nx, ny, nz, impactScale, 'tree');
         hit = true;
       }
     }
@@ -236,16 +275,16 @@ export class CollisionResolver {
           nx = dx / horizDist;
           nz = dz / horizDist;
         } else {
-          // Push opposite current heading if centered exactly on trunk axis.
-          nx = Math.sin(state.yaw);
-          nz = Math.cos(state.yaw);
+          // Slight lateral offset perpendicular to current heading if exactly on axis.
+          nx = Math.cos(state.yaw);
+          nz = -Math.sin(state.yaw);
         }
 
-        const pushHoriz = obs.trunkRadius + this.birdRadius + 0.05;
+        const pushHoriz = minDist + 0.02;
         state.position.x = obs.x + nx * pushHoriz;
         state.position.z = obs.z + nz * pushHoriz;
 
-        this.applyUpwardBounce(state, config, nx, 0.65, nz, 'tree');
+        this.applyUpwardBounce(state, config, nx, 0.2, nz, 0.85, 'tree');
         hit = true;
       }
     }
@@ -259,6 +298,7 @@ export class CollisionResolver {
     rawNx: number,
     rawNy: number,
     rawNz: number,
+    impactScale: number,
     surface: CollisionSurfaceType,
   ): void {
     // Guarantee an upward-biased bounce normal (normal.y >= 0.6 per architecture spec).
@@ -268,11 +308,12 @@ export class CollisionResolver {
     const ny = biasedY * invLen;
     const nz = rawNz * invLen;
 
-    // Reflect horizontal heading smoothly away from steep slopes or tree trunks/crowns.
-    const horizLen = Math.hypot(nx, nz);
-    if (horizLen > 0.18) {
-      const hnx = nx / horizLen;
-      const hnz = nz / horizLen;
+    // Only nudge horizontal heading on genuine side/frontal hits (rawNy < 0.38).
+    // Treetop skims (rawNy >= 0.38), water skims, and normal hills keep 100% of current yaw!
+    const horizLen = Math.hypot(rawNx, rawNz);
+    if (surface !== 'water' && rawNy < 0.38 && horizLen > 0.25) {
+      const hnx = rawNx / horizLen;
+      const hnz = rawNz / horizLen;
 
       // Current horizontal forward vector (yaw=0 -> (0, -1)).
       const fwdX = -Math.sin(state.yaw);
@@ -280,25 +321,39 @@ export class CollisionResolver {
       const intoSurface = fwdX * hnx + fwdZ * hnz;
 
       if (intoSurface < -0.05) {
-        // Reflect horizontal direction across horizontal normal.
-        const reflX = fwdX - 2 * intoSurface * hnx;
-        const reflZ = fwdZ - 2 * intoSurface * hnz;
-        const targetYaw = Math.atan2(-reflX, -reflZ);
+        // Choose the forward-preserving tangent around the obstacle instead of
+        // mirror-reflecting backward (prevents disorienting 180-degree whip!).
+        const t1x = -hnz;
+        const t1z = hnx;
+        const dot1 = fwdX * t1x + fwdZ * t1z;
+        const tangX = dot1 >= 0 ? t1x : -t1x;
+        const tangZ = dot1 >= 0 ? t1z : -t1z;
+
+        const slideX = tangX * 0.88 + hnx * 0.24;
+        const slideZ = tangZ * 0.88 + hnz * 0.24;
+        const targetYaw = Math.atan2(-slideX, -slideZ);
         const yawDelta = wrapAnglePi(targetYaw - state.yaw);
-        const blend = surface === 'tree' ? 0.78 : 0.55;
-        state.yaw += yawDelta * blend;
+
+        const maxStep = MAX_GLANCE_YAW_STEP_RAD * clamp(-intoSurface, 0.25, 1);
+        const clampedStep = clamp(yawDelta, -maxStep, maxStep);
+        state.yaw += clampedStep;
+        state.roll = clamp(state.roll - clampedStep * 0.8, -0.55, 0.55);
       }
     }
 
-    // Enforce gentle upward climb angle, upward lift boost, and no-stall speed floor.
-    if (state.pitch < config.bounceMinPitchRad) {
-      state.pitch = config.bounceMinPitchRad;
+    // Gentle pitch recovery and soft upward lift without skyrocketing.
+    const minRecoveryPitch =
+      surface === 'tree' && rawNy >= 0.38
+        ? config.bounceMinPitchRad * 0.75
+        : config.bounceMinPitchRad;
+
+    if (state.pitch < minRecoveryPitch) {
+      state.pitch = minRecoveryPitch;
     }
-    state.verticalBoost = Math.max(
-      state.verticalBoost,
-      config.bounceUpwardBoost * (0.85 + 0.25 * ny),
-    );
-    state.speed = clamp(state.speed * 0.92, config.minSpeed, config.maxSpeed);
+
+    const boostTarget = config.bounceUpwardBoost * impactScale;
+    state.verticalBoost = Math.max(state.verticalBoost, boostTarget);
+    state.speed = clamp(state.speed * 0.96, config.minSpeed, config.maxSpeed);
     state.bounceGraceTimer = Math.max(state.bounceGraceTimer, config.bounceGraceDuration);
     state.bouncedThisStep = true;
 
@@ -306,10 +361,7 @@ export class CollisionResolver {
     const cosPitch = Math.cos(state.pitch);
     const sinPitch = Math.sin(state.pitch);
     state.velocity.x = -Math.sin(state.yaw) * cosPitch * state.speed;
-    state.velocity.y = Math.max(
-      sinPitch * state.speed + state.verticalBoost,
-      config.bounceUpwardBoost,
-    );
+    state.velocity.y = Math.max(sinPitch * state.speed + state.verticalBoost, boostTarget);
     state.velocity.z = -Math.cos(state.yaw) * cosPitch * state.speed;
 
     this.result.collided = true;

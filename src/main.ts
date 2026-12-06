@@ -75,12 +75,16 @@ function bootstrap(): void {
     {
       arenaHalfExtent: biome.terrain.playableHalfExtent,
       maxAltitude: 118,
+      minAltitude: 0.85,
+      bounceUpwardBoost: 2.1,
+      bounceMinPitchRad: 0.07,
+      bounceGraceDuration: 0.14,
     },
     species.flightModifiers,
   );
   const flightDynamics = new FlightDynamics(flightConfig);
   const collisionResolver = new CollisionResolver({
-    birdRadius: 0.9,
+    birdRadius: 0.42,
     softBoundaryStart: biome.terrain.softBoundaryStart,
   });
 

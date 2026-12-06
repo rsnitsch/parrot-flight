@@ -117,7 +117,10 @@ export class SpatialGrid {
         const bucket = this.cells[rowOffset + cx];
         for (let i = 0; i < bucket.length; i++) {
           const item = bucket[i];
-          const maxR = Math.max(item.crownRadius, item.trunkRadius) + radius;
+          const crownX = item.crownX ?? item.x;
+          const crownZ = item.crownZ ?? item.z;
+          const leanSpan = Math.hypot(crownX - item.x, crownZ - item.z);
+          const maxR = Math.max(item.crownRadius + leanSpan, item.trunkRadius) + radius;
           const ddx = x - item.x;
           const ddz = z - item.z;
           if (ddx * ddx + ddz * ddz <= maxR * maxR) {
@@ -247,14 +250,16 @@ export class InstancedFoliage {
         crownColor: fol.canopyColors[rng.int(0, fol.canopyColors.length - 1)],
       });
 
+      const crownOriginY = groundY - 0.35 + trunkH * 0.9;
       const collider: TreeCollider = {
         x,
         z,
         baseY: groundY,
-        trunkHeight: trunkH * 0.92,
-        trunkRadius: 0.72 * trunkScaleXZ,
-        crownY: groundY + trunkH + crownScale * 0.36,
-        crownRadius: crownScale * 0.92,
+        trunkHeight: trunkH * 0.78,
+        trunkRadius: 0.46 * trunkScaleXZ,
+        crownY: crownOriginY + crownScale * 0.32,
+        crownRadius: crownScale * 0.72,
+        crownRadiusY: crownScale * 0.46,
       };
       this.treeColliders.push(collider);
       this.spatialGrid.insert(collider);
@@ -421,20 +426,6 @@ export class InstancedFoliage {
         trunkColor: fol.palmTrunkColors[rng.int(0, fol.palmTrunkColors.length - 1)],
         frondColor: fol.palmFrondColors[rng.int(0, fol.palmFrondColors.length - 1)],
       });
-
-      const topOffsetX = -Math.sin(rotY) * Math.sin(lean) * height;
-      const topOffsetZ = -Math.cos(rotY) * Math.sin(lean) * height;
-      const collider: TreeCollider = {
-        x: x + topOffsetX * 0.5,
-        z: z + topOffsetZ * 0.5,
-        baseY: groundY,
-        trunkHeight: height * 0.94,
-        trunkRadius: 0.42,
-        crownY: groundY + height * 0.96,
-        crownRadius: crownScale * 0.68,
-      };
-      this.treeColliders.push(collider);
-      this.spatialGrid.insert(collider);
     }
 
     // Segmented curved palm trunk (unit height 1, curving slightly toward -Z).
@@ -538,6 +529,22 @@ export class InstancedFoliage {
       palmCrownMesh.setMatrixAt(i, mat4);
       color.set(p.frondColor);
       palmCrownMesh.setColorAt(i, color);
+
+      // Flat umbrella collider centered at exact palm crown heart, leaving outer frond tips forgiving.
+      const collider: TreeCollider = {
+        x: (p.x + tipLocal.x) * 0.5,
+        z: (p.z + tipLocal.z) * 0.5,
+        baseY: p.y + 0.25,
+        trunkHeight: p.height * 0.88,
+        trunkRadius: 0.28,
+        crownX: tipLocal.x,
+        crownY: tipLocal.y,
+        crownZ: tipLocal.z,
+        crownRadius: p.crownScale * 0.42,
+        crownRadiusY: p.crownScale * 0.16,
+      };
+      this.treeColliders.push(collider);
+      this.spatialGrid.insert(collider);
     }
 
     this.finalizeInstancedMesh(palmTrunkMesh);
@@ -711,16 +718,17 @@ export class InstancedFoliage {
         color: fol.rockColors[rng.int(0, fol.rockColors.length - 1)],
       });
 
-      // Register larger boulders in SpatialGrid so low-skimming birds bounce softly.
-      if (baseScale >= 1.7) {
+      // Register larger boulders in SpatialGrid with tight oblate bounds.
+      if (baseScale >= 2.0) {
         this.spatialGrid.insert({
           x,
           z,
           baseY: groundY,
           trunkHeight: 0,
           trunkRadius: 0,
-          crownY: groundY + sy * 0.3,
-          crownRadius: Math.max(sx, sz) * 0.85,
+          crownY: groundY + sy * 0.18,
+          crownRadius: Math.max(sx, sz) * 0.65,
+          crownRadiusY: sy * 0.45,
         });
       }
     }

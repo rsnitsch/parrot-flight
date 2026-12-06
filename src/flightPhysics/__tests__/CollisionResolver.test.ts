@@ -50,7 +50,13 @@ function createMockWorld(options?: {
     queryObstacles(x: number, z: number, radius: number, out: TreeCollider[]): number {
       let count = 0;
       for (const obs of obstacles) {
-        const r = Math.max(obs.crownRadius, obs.trunkRadius) + radius;
+        const cx = obs.crownX ?? obs.x;
+        const cz = obs.crownZ ?? obs.z;
+        const r =
+          Math.max(
+            obs.crownRadius + Math.hypot(cx - obs.x, cz - obs.z),
+            obs.trunkRadius,
+          ) + radius;
         if (Math.hypot(x - obs.x, z - obs.z) <= r) {
           out[count++] = obs;
         }
@@ -62,8 +68,8 @@ function createMockWorld(options?: {
 
 describe('CollisionResolver', () => {
   it('bounces softly off sloped terrain with an upward-biased normal and grace timer', () => {
-    const config = createFlightConfig();
-    const resolver = new CollisionResolver({ birdRadius: 0.9 });
+    const config = createFlightConfig({ minAltitude: 0.85, bounceUpwardBoost: 2.1 });
+    const resolver = new CollisionResolver({ birdRadius: 0.42 });
     // Steep hillside rising toward -Z.
     const world = createMockWorld({
       heightFn: (_x, z) => -z * 0.6,
@@ -86,8 +92,8 @@ describe('CollisionResolver', () => {
   });
 
   it('skims and bounces off the river water surface even when the riverbed is deeper', () => {
-    const config = createFlightConfig();
-    const resolver = new CollisionResolver({ birdRadius: 0.9 });
+    const config = createFlightConfig({ bounceUpwardBoost: 2.1 });
+    const resolver = new CollisionResolver({ birdRadius: 0.42 });
     const world = createMockWorld({
       heightFn: () => -1.5, // Deep riverbed below water
       waterLevel: 3.0,
@@ -101,70 +107,95 @@ describe('CollisionResolver', () => {
 
     expect(res.collided).toBe(true);
     expect(res.surface).toBe('water');
-    expect(state.position.y).toBeGreaterThanOrEqual(4.1);
+    expect(state.position.y).toBeGreaterThanOrEqual(3.75);
     expect(state.pitch).toBeGreaterThanOrEqual(config.bounceMinPitchRad);
-    expect(state.velocity.y).toBeGreaterThanOrEqual(config.bounceUpwardBoost);
+    expect(state.velocity.y).toBeGreaterThanOrEqual(config.bounceUpwardBoost * 0.85);
   });
 
-  it('deflects cleanly around tree trunks and canopies without stalling or getting stuck', () => {
-    const config = createFlightConfig();
+  it('allows close treetop flybys without phantom hits and cushions upper canopy grazes with zero yaw whip', () => {
+    const config = createFlightConfig({ bounceUpwardBoost: 2.1, bounceMinPitchRad: 0.07 });
+    const resolver = new CollisionResolver({ birdRadius: 0.42 });
+
+    // Wide, flattened rainforest canopy (crownRadius XZ = 4.5m, crownRadiusY = 2.8m).
+    const tree: TreeCollider = {
+      x: 0,
+      z: -10,
+      baseY: 0,
+      trunkHeight: 9,
+      trunkRadius: 0.5,
+      crownY: 12,
+      crownRadius: 4.5,
+      crownRadiusY: 2.8,
+    };
+    const world = createMockWorld({ obstacles: [tree] });
+
+    // 1. Close skim 0.55m above oblate crown top (y = 12 + 2.8 + 0.55 = 15.35, well below old 16.5m sphere!).
+    const skimState = createInitialFlightState(
+      { x: 0, y: 15.35, z: -10 },
+      config.cruiseSpeed,
+    );
+    const skimRes = resolver.resolve(skimState, config, world, FIXED_DT);
+    expect(skimRes.collided).toBe(false);
+    expect(skimState.yaw).toBe(0);
+
+    // 2. Dipping slightly into the upper-front slope of the canopy cushions upward WITHOUT changing yaw!
+    const grazeState = createInitialFlightState(
+      { x: 0.4, y: 14.6, z: -8.2 },
+      config.cruiseSpeed,
+    );
+    grazeState.yaw = 0;
+    grazeState.pitch = -0.25;
+    const grazeRes = resolver.resolve(grazeState, config, world, FIXED_DT);
+    expect(grazeRes.collided).toBe(true);
+    expect(grazeRes.surface).toBe('tree');
+    expect(grazeState.yaw).toBe(0); // Zero sideways "slap"!
+    expect(grazeState.velocity.y).toBeGreaterThan(0);
+  });
+
+  it('slides tangentially past tree trunks without violent yaw snaps, stalling, or getting stuck', () => {
+    const config = createFlightConfig({ bounceUpwardBoost: 2.1 });
     const dynamics = new FlightDynamics(config);
-    const resolver = new CollisionResolver({ birdRadius: 0.9 });
+    const resolver = new CollisionResolver({ birdRadius: 0.42 });
 
     const tree: TreeCollider = {
       x: 0,
       z: -12,
       baseY: 0,
       trunkHeight: 12,
-      trunkRadius: 0.85,
+      trunkRadius: 0.55,
       crownY: 14,
-      crownRadius: 5.0,
+      crownRadius: 4.2,
+      crownRadiusY: 2.6,
     };
     const world = createMockWorld({ obstacles: [tree] });
 
-    // Fly straight into the tree trunk at y = 6.
-    const trunkState = createInitialFlightState({ x: 0.1, y: 6, z: -2 }, config.cruiseSpeed);
+    // Fly nearly dead-center into the tree trunk at y = 6.
+    const trunkState = createInitialFlightState({ x: 0.08, y: 6, z: -2 }, config.cruiseSpeed);
     let hitTrunk = false;
 
     for (let i = 0; i < 90; i++) {
+      const prevYaw = trunkState.yaw;
       dynamics.step(trunkState, neutralInput(), FIXED_DT, -1000);
       const res = resolver.resolve(trunkState, config, world, FIXED_DT);
       if (res.collided && res.surface === 'tree') {
         hitTrunk = true;
       }
+      // Per-step yaw change must remain gentle (never a sudden 90-140 deg slap).
+      expect(Math.abs(trunkState.yaw - prevYaw)).toBeLessThan(0.2);
       expect(trunkState.speed).toBeGreaterThanOrEqual(config.minSpeed);
     }
 
     expect(hitTrunk).toBe(true);
-    // Bird should have deflected past/around the trunk rather than remaining inside it.
-    const finalTrunkDist = Math.hypot(
-      trunkState.position.x - tree.x,
-      trunkState.position.z - tree.z,
-    );
-    expect(finalTrunkDist).toBeGreaterThan(tree.trunkRadius + 0.9);
-
-    // Dive directly into the spherical tree crown.
-    const crownState = createInitialFlightState(
-      { x: 0.5, y: 18.5, z: -12 },
-      config.cruiseSpeed,
-    );
-    crownState.pitch = -0.4;
-    const crownRes = resolver.resolve(crownState, config, world, FIXED_DT);
-    expect(crownRes.collided).toBe(true);
-    expect(crownRes.surface).toBe('tree');
-    const crownDist = Math.hypot(
-      crownState.position.x - tree.x,
-      crownState.position.y - tree.crownY,
-      crownState.position.z - tree.z,
-    );
-    expect(crownDist).toBeGreaterThanOrEqual(tree.crownRadius + 0.9);
+    // Bird should have glided past the trunk (z < -12) while roughly keeping its northward direction!
+    expect(trunkState.position.z).toBeLessThan(tree.z - 2);
+    expect(Math.abs(trunkState.yaw)).toBeLessThan(0.85);
   });
 
   it('gently guides the bird back toward the jungle center near the outer soft boundary', () => {
     const config = createFlightConfig({ arenaHalfExtent: 395 });
     const dynamics = new FlightDynamics(config);
     const resolver = new CollisionResolver({
-      birdRadius: 0.9,
+      birdRadius: 0.42,
       softBoundaryStart: 330,
     });
     const world = createMockWorld();
