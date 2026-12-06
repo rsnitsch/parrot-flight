@@ -83,7 +83,7 @@ const MAX_GLANCE_YAW_STEP_RAD = 0.14;
  */
 export class CollisionResolver {
   private readonly birdRadius: number;
-  private readonly softBoundaryStart: number;
+  private readonly softBoundaryStart?: number;
 
   // Pre-allocated scratch buffers to guarantee zero GC allocations per 60 Hz tick.
   private readonly obstacleBuffer: TreeCollider[] = [];
@@ -96,7 +96,7 @@ export class CollisionResolver {
 
   constructor(options?: CollisionResolverOptions) {
     this.birdRadius = options?.birdRadius ?? 0.42;
-    this.softBoundaryStart = options?.softBoundaryStart ?? 330;
+    this.softBoundaryStart = options?.softBoundaryStart;
   }
 
   /**
@@ -377,23 +377,37 @@ export class CollisionResolver {
     dt: number,
   ): void {
     const maxExtent = config.arenaHalfExtent;
-    const start = Math.min(this.softBoundaryStart, maxExtent - 20);
-    const radial = Math.max(Math.abs(state.position.x), Math.abs(state.position.z));
+    const configuredStart = this.softBoundaryStart ?? maxExtent - 4;
+    const start = Math.min(configuredStart, maxExtent - 2);
 
-    if (radial <= start) {
+    const overX = Math.max(0, Math.abs(state.position.x) - start);
+    const overZ = Math.max(0, Math.abs(state.position.z) - start);
+
+    if (overX <= 0 && overZ <= 0) {
       return;
     }
 
-    const strength = clamp((radial - start) / Math.max(1, maxExtent - start), 0, 1);
-    // Inward yaw pointing back toward world center (0, 0).
-    const inwardYaw = Math.atan2(state.position.x, state.position.z);
+    const span = Math.max(1, maxExtent - start);
+    const strength = clamp(Math.max(overX, overZ) / span, 0, 1);
+
+    // Point inward strictly from whichever outer border(s) were reached, with a tiny
+    // center bias to break exact 180-degree head-on symmetry cleanly.
+    const inX =
+      (overX > 0 ? -Math.sign(state.position.x) * overX : 0) -
+      state.position.x * 0.002;
+    const inZ =
+      (overZ > 0 ? -Math.sign(state.position.z) * overZ : 0) -
+      state.position.z * 0.002;
+
+    // Yaw convention: yaw=0 faces -Z -> forward = (-sin(yaw), -cos(yaw)).
+    const inwardYaw = Math.atan2(-inX, -inZ);
     const yawDiff = wrapAnglePi(inwardYaw - state.yaw);
 
-    // Only guide the bird inward if it is still angled away from the valley center.
-    if (Math.abs(yawDiff) > 0.12) {
+    // Only steer while the bird is still angled outward toward the border.
+    if (Math.abs(yawDiff) > 0.25) {
+      const turnRate = 0.8 + strength * 3.2;
       const turnStep =
-        Math.sign(yawDiff) *
-        Math.min(Math.abs(yawDiff), (1.1 + strength * 2.4) * dt);
+        Math.sign(yawDiff) * Math.min(Math.abs(yawDiff), turnRate * dt);
       state.yaw += turnStep;
       const bankTarget = clamp(Math.sign(yawDiff) * strength * 0.45, -0.5, 0.5);
       state.roll += (bankTarget - state.roll) * Math.min(1, 4 * dt);

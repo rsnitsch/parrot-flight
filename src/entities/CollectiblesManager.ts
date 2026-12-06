@@ -526,6 +526,8 @@ export class CollectiblesManager {
     const trees = foliage.treeColliders;
     const canopyTarget = Math.min(Math.floor(targetCount * 0.62), trees.length);
 
+    const maxFruitRadius = Math.min(315, biome.terrain.playableHalfExtent - 110);
+
     // 1. Canopy-top tropical fruits hovering invitingly above sunlit tree crowns.
     let treeAttempts = 0;
     while (fruits.length < canopyTarget && treeAttempts < canopyTarget * 10) {
@@ -533,7 +535,7 @@ export class CollectiblesManager {
       const tree = trees[rng.int(0, trees.length - 1)];
       const x = tree.crownX ?? tree.x;
       const z = tree.crownZ ?? tree.z;
-      if (Math.hypot(x, z) > biome.terrain.softBoundaryStart - 25) {
+      if (Math.hypot(x, z) > maxFruitRadius) {
         continue;
       }
 
@@ -564,7 +566,7 @@ export class CollectiblesManager {
       const side = rng.chance(0.5) ? 1 : -1;
       const x = riverX + side * (halfW + rng.range(3.5, 11.5));
 
-      if (Math.abs(x) > biome.terrain.softBoundaryStart - 25) {
+      if (Math.abs(x) > maxFruitRadius) {
         continue;
       }
       if (this.isTooCloseToExistingFruit(fruits, x, z, 24)) {

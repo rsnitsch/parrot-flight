@@ -13,8 +13,8 @@ export const JUNGLE_BIOME: Readonly<BiomeDefinition> = {
   terrain: {
     worldSize: 860,
     segments: 128,
-    playableHalfExtent: 395,
-    softBoundaryStart: 330,
+    playableHalfExtent: 425,
+    softBoundaryStart: 421,
     waterLevel: 2.5,
     baseLandOffset: 2.2,
     hillAmplitude: 34,

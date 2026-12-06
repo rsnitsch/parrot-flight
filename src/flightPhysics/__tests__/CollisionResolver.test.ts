@@ -191,26 +191,31 @@ describe('CollisionResolver', () => {
     expect(Math.abs(trunkState.yaw)).toBeLessThan(0.85);
   });
 
-  it('gently guides the bird back toward the jungle center near the outer soft boundary', () => {
-    const config = createFlightConfig({ arenaHalfExtent: 395 });
+  it('leaves flight untouched until 4m before the outer border and then turns inward', () => {
+    const config = createFlightConfig({ arenaHalfExtent: 425 });
     const dynamics = new FlightDynamics(config);
     const resolver = new CollisionResolver({
       birdRadius: 0.42,
-      softBoundaryStart: 330,
+      softBoundaryStart: 421,
     });
     const world = createMockWorld();
 
-    // Start near the northern outer boundary (z = -355) heading further north (yaw = 0 -> -Z).
-    const state = createInitialFlightState({ x: 10, y: 25, z: -355 }, config.cruiseSpeed);
-    state.yaw = 0;
+    // 1. At z = -419 (6m before the 425m border), zero turn-back interference occurs.
+    const freeState = createInitialFlightState({ x: 10, y: 25, z: -419 }, config.cruiseSpeed);
+    freeState.yaw = 0;
+    resolver.resolve(freeState, config, world, FIXED_DT);
+    expect(freeState.yaw).toBe(0);
+
+    // 2. Inside the 4m outer border zone (z = -422..425), bird smoothly turns back inward.
+    const edgeState = createInitialFlightState({ x: 10, y: 25, z: -422 }, config.cruiseSpeed);
+    edgeState.yaw = 0;
 
     for (let i = 0; i < 120; i++) {
-      dynamics.step(state, neutralInput(), FIXED_DT, -1000);
-      resolver.resolve(state, config, world, FIXED_DT);
+      dynamics.step(edgeState, neutralInput(), FIXED_DT, -1000);
+      resolver.resolve(edgeState, config, world, FIXED_DT);
     }
 
-    // Yaw should have rotated substantially away from 0 toward +/-PI (southward back to valley).
-    expect(Math.abs(state.yaw)).toBeGreaterThan(1.2);
+    expect(Math.abs(edgeState.yaw)).toBeGreaterThan(1.2);
   });
 
   it('computes safe camera floor elevation over hills and river water', () => {

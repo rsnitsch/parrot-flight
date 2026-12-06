@@ -248,9 +248,9 @@ export class JungleTerrain {
     let landHeight =
       cfg.waterLevel + cfg.baseLandOffset + shapedHill * cfg.hillAmplitude + detail;
 
-    // Gentle perimeter ridge framing the outer valley (lowered near river entry/exit).
+    // Gentle perimeter ridge framing the outer valley (independent of flight turn-back margin).
     const radialDist = Math.hypot(x, z);
-    const rimFactor = smoothstep(cfg.softBoundaryStart - 15, this.halfSize - 10, radialDist);
+    const rimFactor = smoothstep(this.halfSize - 115, this.halfSize - 10, radialDist);
     landHeight += rimFactor * cfg.rimElevation * (0.62 + 0.38 * ridge);
 
     // Carve the continuous winding river channel and sandy flood plain.
