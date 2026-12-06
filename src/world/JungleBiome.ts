@@ -8,6 +8,9 @@ import { BiomeRegistry, type BiomeDefinition } from './BiomeDefinition.ts';
 export const JUNGLE_BIOME: Readonly<BiomeDefinition> = {
   id: 'jungle',
   name: 'Tropical Jungle',
+  description: 'Lush emerald hills, winding turquoise river, and dense rainforest groves.',
+  available: true,
+  themeColor: '#2ea84e',
   seed: 202603,
   spawnPosition: { x: 0, y: 20, z: 110 },
   terrain: {
@@ -69,8 +72,38 @@ export const JUNGLE_BIOME: Readonly<BiomeDefinition> = {
   },
 };
 
+/**
+ * Prepared Phase 2 biome stub: sunny turquoise archipelago with palm atolls.
+ * Registered with `available: false` to validate plug-and-play BiomeRegistry
+ * extensibility without modifying engine or flight physics modules.
+ */
+export const COASTAL_ISLANDS_BIOME_STUB: Readonly<BiomeDefinition> = {
+  ...JUNGLE_BIOME,
+  id: 'coastal_islands',
+  name: 'Coral Islands',
+  description: 'Sun-drenched turquoise lagoons and sandy palm atolls (Phase 2).',
+  available: false,
+  themeColor: '#06b6d4',
+  seed: 202604,
+};
+
+/**
+ * Prepared Phase 2 biome stub: warm red-rock mesas and winding desert river gorge.
+ */
+export const SUNLIT_CANYON_BIOME_STUB: Readonly<BiomeDefinition> = {
+  ...JUNGLE_BIOME,
+  id: 'sunlit_canyon',
+  name: 'Sunlit Canyon',
+  description: 'Golden sandstone arches and soaring desert thermals (Phase 2).',
+  available: false,
+  themeColor: '#f59e0b',
+  seed: 202605,
+};
+
 export function createDefaultBiomeRegistry(): BiomeRegistry {
   const registry = new BiomeRegistry();
   registry.register(JUNGLE_BIOME, true);
+  registry.register(COASTAL_ISLANDS_BIOME_STUB, false);
+  registry.register(SUNLIT_CANYON_BIOME_STUB, false);
   return registry;
 }

@@ -27,10 +27,18 @@ export interface RawGamepadSnapshot {
   rightRawX: number;
   rightRawY: number;
   buttonA: boolean;
+  buttonB: boolean;
   triggerRT: number;
   buttonX: boolean;
   buttonY: boolean;
+  buttonLB: boolean;
+  buttonRB: boolean;
   buttonView: boolean;
+  buttonMenu: boolean;
+  dpadUp: boolean;
+  dpadDown: boolean;
+  dpadLeft: boolean;
+  dpadRight: boolean;
 }
 
 export interface RawKeyboardSnapshot {
@@ -42,6 +50,10 @@ export interface RawKeyboardSnapshot {
   invertYHeld: boolean;
   debugToggleHeld: boolean;
   hitboxToggleHeld: boolean;
+  menuToggleHeld: boolean;
+  confirmHeld: boolean;
+  cancelHeld: boolean;
+  muteToggleHeld: boolean;
   anyActive: boolean;
 }
 
@@ -79,6 +91,18 @@ export interface FlightInputState {
   toggleDebugJustPressed: boolean;
   /** True on the frame hitbox debug visualization was toggled (H / F4 / Xbox X). */
   toggleHitboxesJustPressed: boolean;
+  /** True on the frame the Bird Select / Pause menu was toggled (Esc / Xbox Menu). */
+  toggleMenuJustPressed: boolean;
+  /** True on the frame audio mute was toggled (M). */
+  toggleMuteJustPressed: boolean;
+  /** True on the frame menu confirm was pressed (Xbox A / Enter / Space). */
+  menuConfirmJustPressed: boolean;
+  /** True on the frame menu cancel/back was pressed (Xbox B / Backspace). */
+  menuCancelJustPressed: boolean;
+  /** Discrete horizontal menu navigation pulse (-1 left, 0 none, +1 right). */
+  menuNavX: -1 | 0 | 1;
+  /** Discrete vertical menu navigation pulse (-1 up, 0 none, +1 down). */
+  menuNavY: -1 | 0 | 1;
   /** Most recently used input device. */
   activeDevice: ActiveInputDevice;
   /** Current Y-axis inversion setting. */

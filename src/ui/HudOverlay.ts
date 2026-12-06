@@ -7,12 +7,14 @@ import type { ActiveInputDevice } from '../input/InputTypes.ts';
 export interface HudOverlayCallbacks {
   onToggleInvertY: () => void;
   onToggleHitboxes: () => void;
+  onToggleMute: () => void;
+  onOpenMenu: () => void;
 }
 
 /**
  * Kid-friendly tropical HUD displaying Golden Ring & Tropical Fruit counters,
- * animated pickup pop notifications, live Y-axis & Hitbox badges, and
- * concise controller/keyboard hints. Avoids per-frame DOM writes when idle.
+ * animated pickup pop notifications, live Sound / Y-axis / Hitbox / Menu badges,
+ * and concise controller/keyboard hints. Avoids per-frame DOM writes when idle.
  */
 export class HudOverlay {
   private readonly root: HTMLDivElement;
@@ -22,6 +24,8 @@ export class HudOverlay {
   private readonly fruitCountEl: HTMLElement;
   private readonly invertBadgeBtn: HTMLButtonElement;
   private readonly hitboxBadgeBtn: HTMLButtonElement;
+  private readonly muteBadgeBtn: HTMLButtonElement;
+  private readonly menuBadgeBtn: HTMLButtonElement;
   private readonly toastEl: HTMLElement;
   private readonly controlsHintEl: HTMLElement;
 
@@ -31,6 +35,7 @@ export class HudOverlay {
   private lastTotalFruits = -1;
   private lastInvertY: boolean | null = null;
   private lastHitboxes: boolean | null = null;
+  private lastMuted: boolean | null = null;
   private lastDevice: ActiveInputDevice | null = null;
 
   private ringPopTimer = 0;
@@ -75,7 +80,13 @@ export class HudOverlay {
           </div>
         </div>
 
-        <div style="display:flex;align-items:center;gap:8px;">
+        <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:flex-end;">
+          <button data-role="menu-badge" type="button" style="pointer-events:auto;cursor:pointer;padding:4px 11px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.2px;border:1px solid rgba(253,224,71,0.5);background:rgba(10,28,36,0.72);backdrop-filter:blur(6px);color:#fef08a;box-shadow:0 4px 12px rgba(0,0,0,0.22);">
+            Birds (Esc)
+          </button>
+          <button data-role="mute-badge" type="button" style="pointer-events:auto;cursor:pointer;padding:4px 11px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.2px;border:1px solid rgba(110,231,183,0.45);background:rgba(10,28,36,0.68);backdrop-filter:blur(6px);color:#dcffef;box-shadow:0 4px 12px rgba(0,0,0,0.22);">
+            Sound: ON (M)
+          </button>
           <button data-role="hitbox-badge" type="button" style="pointer-events:auto;cursor:pointer;padding:4px 11px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.2px;border:1px solid rgba(255,255,255,0.22);background:rgba(10,28,36,0.68);backdrop-filter:blur(6px);color:#b8d4e3;box-shadow:0 4px 12px rgba(0,0,0,0.22);">
             Hitboxes: OFF (H)
           </button>
@@ -85,7 +96,7 @@ export class HudOverlay {
         </div>
       </div>
 
-      <div style="position:absolute;top:92px;right:18px;display:flex;justify-content:flex-end;">
+      <div style="position:absolute;top:98px;right:18px;display:flex;justify-content:flex-end;">
         <div data-role="pickup-toast" style="opacity:0;transform:translateY(8px) scale(0.92);padding:6px 14px;border-radius:999px;font-size:13px;font-weight:800;letter-spacing:0.3px;background:rgba(12,34,42,0.82);border:1.5px solid rgba(255,212,71,0.7);color:#ffe999;box-shadow:0 6px 18px rgba(0,0,0,0.3);transition:opacity 150ms ease, transform 150ms ease;">
           +1 Golden Ring!
         </div>
@@ -93,7 +104,7 @@ export class HudOverlay {
 
       <div style="position:absolute;bottom:14px;left:50%;transform:translateX(-50%);">
         <div data-role="controls-hint" style="padding:6px 16px;border-radius:999px;background:rgba(10,26,34,0.62);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,0.16);color:#e4f4f1;font-size:11.5px;font-weight:500;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,0.22);">
-          L-Stick / WASD: Fly &nbsp;·&nbsp; A / RT / Space: Flap &nbsp;·&nbsp; R-Stick: Camera &nbsp;·&nbsp; Y / V: Invert Y &nbsp;·&nbsp; X / H: Hitboxes &nbsp;·&nbsp; View / F3: Debug
+          L-Stick / WASD: Fly &nbsp;·&nbsp; A / RT / Space: Flap &nbsp;·&nbsp; R-Stick: Camera &nbsp;·&nbsp; Menu / Esc: Birds &nbsp;·&nbsp; M: Sound
         </div>
       </div>
     `;
@@ -106,6 +117,8 @@ export class HudOverlay {
     this.fruitCountEl = this.query('[data-role="fruit-count"]');
     this.invertBadgeBtn = this.query<HTMLButtonElement>('[data-role="invert-badge"]');
     this.hitboxBadgeBtn = this.query<HTMLButtonElement>('[data-role="hitbox-badge"]');
+    this.muteBadgeBtn = this.query<HTMLButtonElement>('[data-role="mute-badge"]');
+    this.menuBadgeBtn = this.query<HTMLButtonElement>('[data-role="menu-badge"]');
     this.toastEl = this.query('[data-role="pickup-toast"]');
     this.controlsHintEl = this.query('[data-role="controls-hint"]');
 
@@ -115,6 +128,16 @@ export class HudOverlay {
     this.hitboxBadgeBtn.addEventListener('click', () => {
       callbacks.onToggleHitboxes();
     });
+    this.muteBadgeBtn.addEventListener('click', () => {
+      callbacks.onToggleMute();
+    });
+    this.menuBadgeBtn.addEventListener('click', () => {
+      callbacks.onOpenMenu();
+    });
+  }
+
+  public setVisible(visible: boolean): void {
+    this.root.style.display = visible ? 'block' : 'none';
   }
 
   /**
@@ -164,6 +187,7 @@ export class HudOverlay {
     score: Readonly<CollectibleScoreState>,
     invertY: boolean,
     hitboxesVisible: boolean,
+    muted: boolean,
     activeDevice: ActiveInputDevice,
     dt: number,
   ): void {
@@ -196,6 +220,15 @@ export class HudOverlay {
       this.invertBadgeBtn.style.color = invertY ? '#ffd6df' : '#dcffef';
     }
 
+    if (muted !== this.lastMuted) {
+      this.lastMuted = muted;
+      this.muteBadgeBtn.textContent = muted ? 'Sound: MUTED (M)' : 'Sound: ON (M)';
+      this.muteBadgeBtn.style.borderColor = muted
+        ? 'rgba(248, 113, 113, 0.65)'
+        : 'rgba(110, 231, 183, 0.45)';
+      this.muteBadgeBtn.style.color = muted ? '#fecaca' : '#dcffef';
+    }
+
     if (hitboxesVisible !== this.lastHitboxes || activeDevice !== this.lastDevice) {
       this.lastHitboxes = hitboxesVisible;
       const keyLabel = activeDevice === 'gamepad' ? 'X / H' : 'H';
@@ -210,10 +243,12 @@ export class HudOverlay {
 
     if (activeDevice !== this.lastDevice) {
       this.lastDevice = activeDevice;
+      this.menuBadgeBtn.textContent =
+        activeDevice === 'gamepad' ? 'Birds (Menu)' : 'Birds (Esc)';
       this.controlsHintEl.innerHTML =
         activeDevice === 'gamepad'
-          ? '<strong>Xbox:</strong> L-Stick Fly &nbsp;·&nbsp; A / RT Flap &nbsp;·&nbsp; R-Stick Camera &nbsp;·&nbsp; Y Invert Y &nbsp;·&nbsp; X / H Hitboxes &nbsp;·&nbsp; View / F3 Debug'
-          : '<strong>Controls:</strong> WASD / Arrows Fly &nbsp;·&nbsp; Space Flap &nbsp;·&nbsp; IJKL / QE Camera &nbsp;·&nbsp; V Invert Y &nbsp;·&nbsp; H / F4 Hitboxes &nbsp;·&nbsp; F3 Debug';
+          ? '<strong>Xbox:</strong> L-Stick Fly &nbsp;·&nbsp; A / RT Flap &nbsp;·&nbsp; R-Stick Camera &nbsp;·&nbsp; Menu Birds &nbsp;·&nbsp; Y Invert Y &nbsp;·&nbsp; X Hitboxes &nbsp;·&nbsp; View Debug'
+          : '<strong>Controls:</strong> WASD / Arrows Fly &nbsp;·&nbsp; Space Flap &nbsp;·&nbsp; IJKL / QE Camera &nbsp;·&nbsp; Esc Birds &nbsp;·&nbsp; M Sound &nbsp;·&nbsp; V Invert Y &nbsp;·&nbsp; F3 Debug';
     }
 
     if (this.ringPopTimer > 0) {

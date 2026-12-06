@@ -31,6 +31,16 @@ export class InputManager {
   private prevInvertYHeld = false;
   private prevDebugHeld = false;
   private prevHitboxHeld = false;
+  private prevMenuHeld = false;
+  private prevMuteHeld = false;
+  private prevConfirmHeld = false;
+  private prevCancelHeld = false;
+
+  // Menu navigation repeat state for smooth D-Pad / Left-Stick / Keyboard browsing.
+  private prevNavX: -1 | 0 | 1 = 0;
+  private prevNavY: -1 | 0 | 1 = 0;
+  private nextNavXRepeatMs = 0;
+  private nextNavYRepeatMs = 0;
 
   private readonly state: FlightInputState;
 
@@ -58,6 +68,12 @@ export class InputManager {
       toggleInvertYJustPressed: false,
       toggleDebugJustPressed: false,
       toggleHitboxesJustPressed: false,
+      toggleMenuJustPressed: false,
+      toggleMuteJustPressed: false,
+      menuConfirmJustPressed: false,
+      menuCancelJustPressed: false,
+      menuNavX: 0,
+      menuNavY: 0,
       activeDevice: this.activeDevice,
       invertY: this.config.invertY,
       deadzone: this.config.leftDeadzone,
@@ -100,10 +116,18 @@ export class InputManager {
       (gpLeftFiltered.magnitude > 0 ||
         gpRightFiltered.magnitude > 0 ||
         gp.buttonA ||
+        gp.buttonB ||
         rtResult.pressed ||
         gp.buttonX ||
         gp.buttonY ||
-        gp.buttonView);
+        gp.buttonLB ||
+        gp.buttonRB ||
+        gp.buttonView ||
+        gp.buttonMenu ||
+        gp.dpadUp ||
+        gp.dpadDown ||
+        gp.dpadLeft ||
+        gp.dpadRight);
 
     if (gamepadHasActivity) {
       this.activeDevice = 'gamepad';
@@ -131,6 +155,25 @@ export class InputManager {
     const toggleHitboxesJustPressed = hitboxHeld && !this.prevHitboxHeld;
     this.prevHitboxHeld = hitboxHeld;
 
+    // Handle Bird Select / Pause menu toggle (Gamepad Menu/Start or Keyboard Escape).
+    const menuHeld = gp.buttonMenu || kb.menuToggleHeld;
+    const toggleMenuJustPressed = menuHeld && !this.prevMenuHeld;
+    this.prevMenuHeld = menuHeld;
+
+    // Handle audio mute toggle (Keyboard M).
+    const muteHeld = kb.muteToggleHeld;
+    const toggleMuteJustPressed = muteHeld && !this.prevMuteHeld;
+    this.prevMuteHeld = muteHeld;
+
+    // Handle menu confirm (Gamepad A or Keyboard Enter/Space) and cancel (Gamepad B or Backspace).
+    const confirmHeld = gp.buttonA || kb.confirmHeld;
+    const menuConfirmJustPressed = confirmHeld && !this.prevConfirmHeld;
+    this.prevConfirmHeld = confirmHeld;
+
+    const cancelHeld = gp.buttonB || kb.cancelHeld;
+    const menuCancelJustPressed = cancelHeld && !this.prevCancelHeld;
+    this.prevCancelHeld = cancelHeld;
+
     // Select stick vectors from active device (with seamless fallback if the other is active).
     const useGamepadSticks =
       this.activeDevice === 'gamepad' && gp.connected && !kb.anyActive;
@@ -150,6 +193,24 @@ export class InputManager {
           y: kb.rightY,
           magnitude: Math.min(1, Math.hypot(kb.rightX, kb.rightY)),
         };
+
+    // Discrete menu navigation from D-Pad, LB/RB, Left Stick (> 0.5), or Keyboard arrows/WASD.
+    const rawNavX: -1 | 0 | 1 =
+      gp.dpadLeft || gp.buttonLB || leftFiltered.x < -0.52
+        ? -1
+        : gp.dpadRight || gp.buttonRB || leftFiltered.x > 0.52
+          ? 1
+          : 0;
+    const rawNavY: -1 | 0 | 1 =
+      gp.dpadUp || leftFiltered.y < -0.52
+        ? -1
+        : gp.dpadDown || leftFiltered.y > 0.52
+          ? 1
+          : 0;
+
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const menuNavX = this.computeNavPulse(rawNavX, this.prevNavX, this.nextNavXRepeatMs, nowMs, true);
+    const menuNavY = this.computeNavPulse(rawNavY, this.prevNavY, this.nextNavYRepeatMs, nowMs, false);
 
     // Merge flap controls across both devices so either controller or Space works immediately.
     const flapPressed = gp.buttonA || rtResult.pressed || kb.flapHeld;
@@ -173,6 +234,12 @@ export class InputManager {
     this.state.toggleInvertYJustPressed = toggleInvertYJustPressed;
     this.state.toggleDebugJustPressed = toggleDebugJustPressed;
     this.state.toggleHitboxesJustPressed = toggleHitboxesJustPressed;
+    this.state.toggleMenuJustPressed = toggleMenuJustPressed;
+    this.state.toggleMuteJustPressed = toggleMuteJustPressed;
+    this.state.menuConfirmJustPressed = menuConfirmJustPressed;
+    this.state.menuCancelJustPressed = menuCancelJustPressed;
+    this.state.menuNavX = menuNavX;
+    this.state.menuNavY = menuNavY;
     this.state.activeDevice = this.activeDevice;
     this.state.invertY = this.config.invertY;
     this.state.deadzone = this.config.leftDeadzone;
@@ -199,6 +266,37 @@ export class InputManager {
     debug.gamepadMapping = gp.mapping;
 
     return this.state;
+  }
+
+  private computeNavPulse(
+    rawDir: -1 | 0 | 1,
+    prevDir: -1 | 0 | 1,
+    nextRepeatMs: number,
+    nowMs: number,
+    isHorizontal: boolean,
+  ): -1 | 0 | 1 {
+    let pulse: -1 | 0 | 1 = 0;
+    let updatedNextRepeat = nextRepeatMs;
+
+    if (rawDir === 0) {
+      updatedNextRepeat = 0;
+    } else if (rawDir !== prevDir) {
+      pulse = rawDir;
+      updatedNextRepeat = nowMs + 340;
+    } else if (nowMs >= nextRepeatMs) {
+      pulse = rawDir;
+      updatedNextRepeat = nowMs + 160;
+    }
+
+    if (isHorizontal) {
+      this.prevNavX = rawDir;
+      this.nextNavXRepeatMs = updatedNextRepeat;
+    } else {
+      this.prevNavY = rawDir;
+      this.nextNavYRepeatMs = updatedNextRepeat;
+    }
+
+    return pulse;
   }
 
   public getInvertY(): boolean {

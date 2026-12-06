@@ -15,11 +15,14 @@ const PREVENT_DEFAULT_CODES = new Set<string>([
 ]);
 
 /**
- * Tracks keyboard state for full flight and camera fallback control:
+ * Tracks keyboard state for full flight, camera, menu, and audio fallback control:
  * - WASD / Arrow keys: left stick equivalent (W/Up = stick up, S/Down = stick down)
- * - Space: wing flap
+ * - Space: wing flap (also confirms in menus)
+ * - Enter: confirm in menus
+ * - Escape: open/close Bird Select & Pause menu
  * - J/L/I/K or Q/E: right stick camera orbit equivalent
  * - V: toggle Y-axis inversion
+ * - M: toggle audio mute
  * - H / F4: toggle hitbox visualization
  * - F3: toggle debug overlay
  */
@@ -34,6 +37,10 @@ export class KeyboardReader {
     invertYHeld: false,
     debugToggleHeld: false,
     hitboxToggleHeld: false,
+    menuToggleHeld: false,
+    confirmHeld: false,
+    cancelHeld: false,
+    muteToggleHeld: false,
     anyActive: false,
   };
 
@@ -98,6 +105,10 @@ export class KeyboardReader {
     const invertYHeld = this.isDown('KeyV');
     const debugToggleHeld = this.isDown('F3');
     const hitboxToggleHeld = this.isDown('KeyH') || this.isDown('F4');
+    const menuToggleHeld = this.isDown('Escape');
+    const confirmHeld = this.isDown('Enter') || this.isDown('Space');
+    const cancelHeld = this.isDown('Backspace');
+    const muteToggleHeld = this.isDown('KeyM');
 
     this.snapshot.leftX = leftX;
     this.snapshot.leftY = leftY;
@@ -107,6 +118,10 @@ export class KeyboardReader {
     this.snapshot.invertYHeld = invertYHeld;
     this.snapshot.debugToggleHeld = debugToggleHeld;
     this.snapshot.hitboxToggleHeld = hitboxToggleHeld;
+    this.snapshot.menuToggleHeld = menuToggleHeld;
+    this.snapshot.confirmHeld = confirmHeld;
+    this.snapshot.cancelHeld = cancelHeld;
+    this.snapshot.muteToggleHeld = muteToggleHeld;
     this.snapshot.anyActive =
       leftX !== 0 ||
       leftY !== 0 ||
@@ -115,7 +130,11 @@ export class KeyboardReader {
       flapHeld ||
       invertYHeld ||
       debugToggleHeld ||
-      hitboxToggleHeld;
+      hitboxToggleHeld ||
+      menuToggleHeld ||
+      confirmHeld ||
+      cancelHeld ||
+      muteToggleHeld;
 
     return this.snapshot;
   }

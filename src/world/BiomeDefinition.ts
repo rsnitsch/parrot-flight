@@ -82,6 +82,12 @@ export interface BiomeCollectiblesConfig {
 export interface BiomeDefinition {
   id: string;
   name: string;
+  /** Short player-facing biome summary shown in the selection menu. */
+  description?: string;
+  /** True when the biome is playable; false for prepared future-biome stubs. */
+  available?: boolean;
+  /** Accent hex color for biome badges in the UI. */
+  themeColor?: string;
   seed: number;
   spawnPosition: { x: number; y: number; z: number };
   terrain: BiomeTerrainConfig;
@@ -91,7 +97,9 @@ export interface BiomeDefinition {
 }
 
 /**
- * Lightweight registry storing available BiomeDefinitions by ID.
+ * Lightweight registry storing available and planned BiomeDefinitions by ID.
+ * Enables swapping or adding new biomes (e.g., Coastal Islands, Sunlit Canyon)
+ * without modifying the engine or flight physics modules.
  */
 export class BiomeRegistry {
   private readonly biomes = new Map<string, BiomeDefinition>();
@@ -104,6 +112,10 @@ export class BiomeRegistry {
     }
   }
 
+  public has(id: string): boolean {
+    return this.biomes.has(id);
+  }
+
   public get(id: string): BiomeDefinition {
     const found = this.biomes.get(id);
     if (!found) {
@@ -112,14 +124,22 @@ export class BiomeRegistry {
     return found;
   }
 
-  public getDefault(): BiomeDefinition {
+  public getDefaultId(): string {
     if (!this.defaultBiomeId) {
       throw new Error('BiomeRegistry has no registered biomes');
     }
-    return this.get(this.defaultBiomeId);
+    return this.defaultBiomeId;
+  }
+
+  public getDefault(): BiomeDefinition {
+    return this.get(this.getDefaultId());
   }
 
   public list(): BiomeDefinition[] {
     return Array.from(this.biomes.values());
+  }
+
+  public listAvailable(): BiomeDefinition[] {
+    return this.list().filter((biome) => biome.available !== false);
   }
 }
