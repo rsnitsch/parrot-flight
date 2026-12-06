@@ -1,0 +1,693 @@
+import * as THREE from 'three';
+import type { TreeCollider } from '../flightPhysics/CollisionResolver.ts';
+import type { Vec3 } from '../flightPhysics/FlightState.ts';
+import type { BiomeDefinition } from '../world/BiomeDefinition.ts';
+import type { InstancedFoliage } from '../world/InstancedFoliage.ts';
+import type { JungleTerrain } from '../world/JungleTerrain.ts';
+import { SeededRandom } from '../world/SeededNoise.ts';
+
+export type CollectibleKind = 'ring' | 'fruit';
+
+export interface CollectibleScoreState {
+  ringsCollected: number;
+  totalRings: number;
+  fruitsCollected: number;
+  totalFruits: number;
+}
+
+export interface PickupEvent {
+  kind: CollectibleKind;
+  score: CollectibleScoreState;
+  position: Vec3;
+}
+
+interface CollectibleInstance {
+  kind: CollectibleKind;
+  meshIndex: number;
+  baseX: number;
+  baseY: number;
+  baseZ: number;
+  yaw: number;
+  phase: number;
+  color: THREE.Color;
+  state: 'active' | 'collecting' | 'collected';
+  animTimer: number;
+}
+
+interface BurstParticle {
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  age: number;
+  lifetime: number;
+  color: THREE.Color;
+}
+
+const COLLECT_ANIM_DURATION = 0.28;
+const RING_PICKUP_RADIUS = 3.85;
+const FRUIT_PICKUP_RADIUS = 2.65;
+const BURST_POOL_SIZE = 48;
+
+/**
+ * Squared distance from point P to segment AB in 3D (allocation-free) so fast
+ * dives never tunnel through rings or fruits between simulation steps.
+ */
+function distToSegmentSq(
+  px: number,
+  py: number,
+  pz: number,
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+): number {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const abz = bz - az;
+  const lenSq = abx * abx + aby * aby + abz * abz;
+  if (lenSq < 1e-8) {
+    const dx = px - bx;
+    const dy = py - by;
+    const dz = pz - bz;
+    return dx * dx + dy * dy + dz * dz;
+  }
+  const t = Math.max(
+    0,
+    Math.min(1, ((px - ax) * abx + (py - ay) * aby + (pz - az) * abz) / lenSq),
+  );
+  const cx = ax + abx * t - px;
+  const cy = ay + aby * t - py;
+  const cz = az + abz * t - pz;
+  return cx * cx + cy * cy + cz * cz;
+}
+
+/**
+ * Manages golden fly-through rings along scenic river/valley flight routes and
+ * colorful tropical fruits near tree canopies and riverbanks.
+ * Rendered exclusively via THREE.InstancedMesh (4 draw calls total including FX).
+ */
+export class CollectiblesManager {
+  public readonly group = new THREE.Group();
+
+  private readonly items: CollectibleInstance[] = [];
+  private readonly ringMesh: THREE.InstancedMesh;
+  private readonly fruitBodyMesh: THREE.InstancedMesh;
+  private readonly fruitLeafMesh: THREE.InstancedMesh;
+  private readonly burstMesh: THREE.InstancedMesh;
+  private readonly burstPool: BurstParticle[] = [];
+
+  private readonly geometries: THREE.BufferGeometry[] = [];
+  private readonly materials: THREE.Material[] = [];
+
+  private readonly score: CollectibleScoreState = {
+    ringsCollected: 0,
+    totalRings: 0,
+    fruitsCollected: 0,
+    totalFruits: 0,
+  };
+
+  private elapsed = 0;
+  private burstCursor = 0;
+
+  // Pre-allocated scratch objects for zero-allocation per-frame matrix updates.
+  private readonly mat4 = new THREE.Matrix4();
+  private readonly pos = new THREE.Vector3();
+  private readonly quat = new THREE.Quaternion();
+  private readonly scale = new THREE.Vector3();
+  private readonly euler = new THREE.Euler();
+  private readonly zeroScale = new THREE.Vector3(0, 0, 0);
+
+  constructor(
+    biome: Readonly<BiomeDefinition>,
+    terrain: JungleTerrain,
+    foliage: InstancedFoliage,
+  ) {
+    const rng = new SeededRandom(biome.seed + 909);
+
+    const ringSpecs = this.generateRingPlacements(biome, terrain, foliage);
+    const fruitSpecs = this.generateFruitPlacements(biome, terrain, foliage, rng);
+
+    this.score.totalRings = ringSpecs.length;
+    this.score.totalFruits = fruitSpecs.length;
+
+    // 1. Radiant golden torus rings (1 InstancedMesh).
+    const ringGeo = new THREE.TorusGeometry(2.7, 0.25, 12, 28);
+    this.geometries.push(ringGeo);
+    const ringMat = new THREE.MeshStandardMaterial({
+      color: '#ffd447',
+      emissive: '#d98600',
+      emissiveIntensity: 0.34,
+      roughness: 0.22,
+      metalness: 0.68,
+    });
+    this.materials.push(ringMat);
+
+    this.ringMesh = new THREE.InstancedMesh(ringGeo, ringMat, ringSpecs.length);
+    this.ringMesh.frustumCulled = false;
+    this.group.add(this.ringMesh);
+
+    const goldColor = new THREE.Color('#ffd447');
+    for (let i = 0; i < ringSpecs.length; i++) {
+      const r = ringSpecs[i];
+      this.items.push({
+        kind: 'ring',
+        meshIndex: i,
+        baseX: r.x,
+        baseY: r.y,
+        baseZ: r.z,
+        yaw: r.yaw,
+        phase: i * 0.55,
+        color: goldColor.clone(),
+        state: 'active',
+        animTimer: 0,
+      });
+    }
+
+    // 2. Plump tropical fruit bodies + leafy green crowns (2 InstancedMeshes).
+    const fruitBodyGeo = new THREE.IcosahedronGeometry(0.78, 0);
+    fruitBodyGeo.scale(0.86, 1.12, 0.86);
+    this.geometries.push(fruitBodyGeo);
+
+    const fruitBodyMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      emissive: '#3a1204',
+      emissiveIntensity: 0.22,
+      roughness: 0.28,
+      metalness: 0.06,
+      flatShading: true,
+    });
+    this.materials.push(fruitBodyMat);
+
+    const fruitLeafGeo = this.buildFruitLeafCrownGeometry();
+    this.geometries.push(fruitLeafGeo);
+    const fruitLeafMat = new THREE.MeshStandardMaterial({
+      color: '#3ed64b',
+      emissive: '#144a18',
+      emissiveIntensity: 0.2,
+      roughness: 0.48,
+      metalness: 0.02,
+      flatShading: true,
+    });
+    this.materials.push(fruitLeafMat);
+
+    this.fruitBodyMesh = new THREE.InstancedMesh(
+      fruitBodyGeo,
+      fruitBodyMat,
+      fruitSpecs.length,
+    );
+    this.fruitBodyMesh.frustumCulled = false;
+
+    this.fruitLeafMesh = new THREE.InstancedMesh(
+      fruitLeafGeo,
+      fruitLeafMat,
+      fruitSpecs.length,
+    );
+    this.fruitLeafMesh.frustumCulled = false;
+    this.group.add(this.fruitBodyMesh, this.fruitLeafMesh);
+
+    for (let i = 0; i < fruitSpecs.length; i++) {
+      const f = fruitSpecs[i];
+      const col = new THREE.Color(f.color);
+      this.fruitBodyMesh.setColorAt(i, col);
+      this.items.push({
+        kind: 'fruit',
+        meshIndex: i,
+        baseX: f.x,
+        baseY: f.y,
+        baseZ: f.z,
+        yaw: f.yaw,
+        phase: i * 0.85,
+        color: col,
+        state: 'active',
+        animTimer: 0,
+      });
+    }
+    if (this.fruitBodyMesh.instanceColor) {
+      this.fruitBodyMesh.instanceColor.needsUpdate = true;
+    }
+
+    // 3. Sparkling pickup burst particle pool (1 InstancedMesh).
+    const burstGeo = new THREE.OctahedronGeometry(0.28, 0);
+    this.geometries.push(burstGeo);
+    const burstMat = new THREE.MeshBasicMaterial({
+      color: '#ffffff',
+    });
+    this.materials.push(burstMat);
+
+    this.burstMesh = new THREE.InstancedMesh(burstGeo, burstMat, BURST_POOL_SIZE);
+    this.burstMesh.frustumCulled = false;
+    this.group.add(this.burstMesh);
+
+    for (let i = 0; i < BURST_POOL_SIZE; i++) {
+      const col = new THREE.Color('#ffd447');
+      this.burstPool.push({
+        active: false,
+        x: 0,
+        y: -100,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        age: 0,
+        lifetime: 0.45,
+        color: col,
+      });
+      this.mat4.compose(this.pos.set(0, -100, 0), this.quat.identity(), this.zeroScale);
+      this.burstMesh.setMatrixAt(i, this.mat4);
+      this.burstMesh.setColorAt(i, col);
+    }
+    this.burstMesh.instanceMatrix.needsUpdate = true;
+    if (this.burstMesh.instanceColor) {
+      this.burstMesh.instanceColor.needsUpdate = true;
+    }
+
+    // Initialize collectible matrices immediately for the first frame.
+    this.updateVisuals(0);
+  }
+
+  public getScore(): Readonly<CollectibleScoreState> {
+    return this.score;
+  }
+
+  /**
+   * Checks swept segment pickups from `prevBirdPos` to `birdPos` and triggers
+   * pickup animations + callback events without per-tick allocations.
+   */
+  public checkPickups(
+    prevBirdPos: Readonly<Vec3>,
+    birdPos: Readonly<Vec3>,
+    onPickup?: (event: PickupEvent) => void,
+  ): void {
+    const ringRadSq = RING_PICKUP_RADIUS * RING_PICKUP_RADIUS;
+    const fruitRadSq = FRUIT_PICKUP_RADIUS * FRUIT_PICKUP_RADIUS;
+
+    for (let i = 0; i < this.items.length; i++) {
+      const item = this.items[i];
+      if (item.state !== 'active') {
+        continue;
+      }
+
+      const bobY = item.baseY + Math.sin(this.elapsed * 2.3 + item.phase) * 0.45;
+      const dSq = distToSegmentSq(
+        item.baseX,
+        bobY,
+        item.baseZ,
+        prevBirdPos.x,
+        prevBirdPos.y,
+        prevBirdPos.z,
+        birdPos.x,
+        birdPos.y,
+        birdPos.z,
+      );
+
+      const thresholdSq = item.kind === 'ring' ? ringRadSq : fruitRadSq;
+      if (dSq <= thresholdSq) {
+        item.state = 'collecting';
+        item.animTimer = 0;
+
+        if (item.kind === 'ring') {
+          this.score.ringsCollected += 1;
+        } else {
+          this.score.fruitsCollected += 1;
+        }
+
+        this.spawnBurst(item.baseX, bobY, item.baseZ, item.color);
+
+        if (onPickup) {
+          onPickup({
+            kind: item.kind,
+            score: { ...this.score },
+            position: { x: item.baseX, y: bobY, z: item.baseZ },
+          });
+        }
+      }
+    }
+  }
+
+  /**
+   * Updates bobbing, shimmer rotation, pickup pop-shrink animations, and sparkle FX.
+   */
+  public updateVisuals(dt: number): void {
+    this.elapsed += dt;
+    const t = this.elapsed;
+
+    for (let i = 0; i < this.items.length; i++) {
+      const item = this.items[i];
+
+      if (item.state === 'collected') {
+        continue;
+      }
+
+      const bobOffset = Math.sin(t * 2.3 + item.phase) * 0.45;
+      let s = 1;
+      let extraSpin = 0;
+      let liftOffset = 0;
+
+      if (item.state === 'collecting') {
+        item.animTimer += dt;
+        const progress = Math.min(1, item.animTimer / COLLECT_ANIM_DURATION);
+        if (progress >= 1) {
+          item.state = 'collected';
+          this.pos.set(item.baseX, -200, item.baseZ);
+          this.quat.identity();
+          this.mat4.compose(this.pos, this.quat, this.zeroScale);
+          if (item.kind === 'ring') {
+            this.ringMesh.setMatrixAt(item.meshIndex, this.mat4);
+          } else {
+            this.fruitBodyMesh.setMatrixAt(item.meshIndex, this.mat4);
+            this.fruitLeafMesh.setMatrixAt(item.meshIndex, this.mat4);
+          }
+          continue;
+        }
+
+        // Quick joyful pop-out followed by smooth shrink-away.
+        s =
+          progress < 0.3
+            ? 1 + (progress / 0.3) * 0.42
+            : 1.42 * (1 - (progress - 0.3) / 0.7);
+        extraSpin = progress * 5.2;
+        liftOffset = progress * 1.4;
+      }
+
+      const y = item.baseY + bobOffset + liftOffset;
+      this.pos.set(item.baseX, y, item.baseZ);
+
+      if (item.kind === 'ring') {
+        const gentleSway = Math.sin(t * 1.6 + item.phase) * 0.14;
+        this.euler.set(0, item.yaw + gentleSway + extraSpin, t * 0.8 + item.phase, 'YXZ');
+        this.quat.setFromEuler(this.euler);
+        this.scale.setScalar(s);
+        this.mat4.compose(this.pos, this.quat, this.scale);
+        this.ringMesh.setMatrixAt(item.meshIndex, this.mat4);
+      } else {
+        const spinYaw = item.yaw + t * 1.45 + extraSpin;
+        const tilt = Math.sin(t * 2.0 + item.phase) * 0.12;
+        this.euler.set(tilt, spinYaw, 0, 'YXZ');
+        this.quat.setFromEuler(this.euler);
+        this.scale.setScalar(s);
+        this.mat4.compose(this.pos, this.quat, this.scale);
+        this.fruitBodyMesh.setMatrixAt(item.meshIndex, this.mat4);
+        this.fruitLeafMesh.setMatrixAt(item.meshIndex, this.mat4);
+      }
+    }
+
+    this.ringMesh.instanceMatrix.needsUpdate = true;
+    this.fruitBodyMesh.instanceMatrix.needsUpdate = true;
+    this.fruitLeafMesh.instanceMatrix.needsUpdate = true;
+
+    this.updateBurstParticles(dt);
+  }
+
+  public dispose(): void {
+    for (const geo of this.geometries) {
+      geo.dispose();
+    }
+    for (const mat of this.materials) {
+      mat.dispose();
+    }
+  }
+
+  private generateRingPlacements(
+    biome: Readonly<BiomeDefinition>,
+    terrain: JungleTerrain,
+    foliage: InstancedFoliage,
+  ): Array<{ x: number; y: number; z: number; yaw: number }> {
+    const rings: Array<{ x: number; y: number; z: number; yaw: number }> = [];
+    const scratchObs: TreeCollider[] = [];
+    const waterLevel = biome.terrain.waterLevel;
+
+    // Route 1: Scenic Winding River Run starting directly ahead of spawn (facing -Z).
+    const riverCount = biome.collectibles.riverRingCount;
+    const zStart = biome.spawnPosition.z - 36;
+    const zEnd = -315;
+    const riverPoints: Array<{ x: number; y: number; z: number }> = [];
+
+    for (let i = 0; i < riverCount; i++) {
+      const frac = i / Math.max(1, riverCount - 1);
+      const z = zStart + (zEnd - zStart) * frac;
+      const riverX = terrain.getRiverCenterX(z);
+      // Smoothly blend the very first ring toward spawn X so it lines up right in front.
+      const spawnBlend = i === 0 ? 0.55 : i === 1 ? 0.2 : 0;
+      const x = riverX * (1 - spawnBlend) + biome.spawnPosition.x * spawnBlend;
+      const waveArc = Math.sin(i * 0.65) * 3.8 + 8.5;
+      const y = Math.max(terrain.sampleHeight(x, z) + 5.5, waterLevel + waveArc);
+      riverPoints.push({ x, y, z });
+    }
+
+    for (let i = 0; i < riverPoints.length; i++) {
+      const curr = riverPoints[i];
+      const prev = riverPoints[Math.max(0, i - 1)];
+      const next = riverPoints[Math.min(riverPoints.length - 1, i + 1)];
+      const yaw = Math.atan2(-(next.x - prev.x), -(next.z - prev.z));
+      rings.push({ x: curr.x, y: curr.y, z: curr.z, yaw });
+    }
+
+    // Route 2: Sunlit Jungle Valley & Canopy Loop (east & west hillsides).
+    const valleyCount = biome.collectibles.valleyRingCount;
+    const loopPoints: Array<{ x: number; y: number; z: number }> = [];
+
+    for (let i = 0; i < valleyCount; i++) {
+      const angle = (i / valleyCount) * Math.PI * 2 + 0.25;
+      const x = Math.cos(angle) * 185;
+      const z = Math.sin(angle) * 235;
+      let y = Math.max(terrain.sampleHeight(x, z), waterLevel) + 12.5;
+
+      // Lift ring safely above any nearby tree canopy so flight lines stay clear.
+      const obsCount = foliage.queryObstacles(x, z, 9.5, scratchObs);
+      for (let k = 0; k < obsCount; k++) {
+        const obs = scratchObs[k];
+        const d = Math.hypot(x - obs.x, z - obs.z);
+        if (d < obs.crownRadius + 5.0) {
+          y = Math.max(y, obs.crownY + obs.crownRadius + 4.8);
+        }
+      }
+      loopPoints.push({ x, y, z });
+    }
+
+    for (let i = 0; i < loopPoints.length; i++) {
+      const curr = loopPoints[i];
+      const prev = loopPoints[(i - 1 + loopPoints.length) % loopPoints.length];
+      const next = loopPoints[(i + 1) % loopPoints.length];
+      const yaw = Math.atan2(-(next.x - prev.x), -(next.z - prev.z));
+      rings.push({ x: curr.x, y: curr.y, z: curr.z, yaw });
+    }
+
+    return rings;
+  }
+
+  private generateFruitPlacements(
+    biome: Readonly<BiomeDefinition>,
+    terrain: JungleTerrain,
+    foliage: InstancedFoliage,
+    rng: SeededRandom,
+  ): Array<{ x: number; y: number; z: number; yaw: number; color: string }> {
+    const fruits: Array<{
+      x: number;
+      y: number;
+      z: number;
+      yaw: number;
+      color: string;
+    }> = [];
+    const targetCount = biome.collectibles.fruitCount;
+    const palette = biome.collectibles.fruitColors;
+    const trees = foliage.treeColliders;
+    const canopyTarget = Math.min(Math.floor(targetCount * 0.62), trees.length);
+
+    // 1. Canopy-top tropical fruits hovering invitingly above sunlit tree crowns.
+    let treeAttempts = 0;
+    while (fruits.length < canopyTarget && treeAttempts < canopyTarget * 10) {
+      treeAttempts++;
+      const tree = trees[rng.int(0, trees.length - 1)];
+      if (Math.hypot(tree.x, tree.z) > biome.terrain.softBoundaryStart - 25) {
+        continue;
+      }
+
+      const x = tree.x;
+      const z = tree.z;
+      const y = tree.crownY + tree.crownRadius + 2.5;
+
+      if (this.isTooCloseToExistingFruit(fruits, x, z, 28)) {
+        continue;
+      }
+
+      fruits.push({
+        x,
+        y,
+        z,
+        yaw: rng.range(0, Math.PI * 2),
+        color: palette[fruits.length % palette.length],
+      });
+    }
+
+    // 2. Sunny sandy riverbank fruits for fun low-altitude skimming runs.
+    const scratchObs: TreeCollider[] = [];
+    let bankAttempts = 0;
+    while (fruits.length < targetCount && bankAttempts < targetCount * 15) {
+      bankAttempts++;
+      const z = rng.range(-295, 275);
+      const riverX = terrain.getRiverCenterX(z);
+      const halfW = terrain.getRiverHalfWidth(z);
+      const side = rng.chance(0.5) ? 1 : -1;
+      const x = riverX + side * (halfW + rng.range(3.5, 11.5));
+
+      if (Math.abs(x) > biome.terrain.softBoundaryStart - 25) {
+        continue;
+      }
+      if (this.isTooCloseToExistingFruit(fruits, x, z, 24)) {
+        continue;
+      }
+
+      let y = terrain.sampleHeight(x, z) + 4.2;
+      const obsCount = foliage.queryObstacles(x, z, 6.0, scratchObs);
+      for (let k = 0; k < obsCount; k++) {
+        const obs = scratchObs[k];
+        if (Math.hypot(x - obs.x, z - obs.z) < obs.crownRadius + 3.0) {
+          y = Math.max(y, obs.crownY + obs.crownRadius + 2.4);
+        }
+      }
+
+      fruits.push({
+        x,
+        y,
+        z,
+        yaw: rng.range(0, Math.PI * 2),
+        color: palette[fruits.length % palette.length],
+      });
+    }
+
+    return fruits;
+  }
+
+  private isTooCloseToExistingFruit(
+    fruits: ReadonlyArray<{ x: number; z: number }>,
+    x: number,
+    z: number,
+    minDist: number,
+  ): boolean {
+    const minSq = minDist * minDist;
+    for (let i = 0; i < fruits.length; i++) {
+      const dx = fruits[i].x - x;
+      const dz = fruits[i].z - z;
+      if (dx * dx + dz * dz < minSq) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private buildFruitLeafCrownGeometry(): THREE.BufferGeometry {
+    const leafCount = 3;
+    const converted: THREE.BufferGeometry[] = [];
+    let totalVerts = 0;
+
+    for (let i = 0; i < leafCount; i++) {
+      const blade = new THREE.ConeGeometry(0.24, 0.62, 4);
+      blade.scale(1.0, 1.0, 0.32);
+      blade.rotateZ(0.68);
+      blade.translate(-0.22, 0.92, 0);
+      blade.rotateY((i / leafCount) * Math.PI * 2);
+      const nonIdx = blade.toNonIndexed();
+      nonIdx.computeVertexNormals();
+      totalVerts += nonIdx.getAttribute('position').count;
+      converted.push(nonIdx);
+      blade.dispose();
+    }
+
+    const positions = new Float32Array(totalVerts * 3);
+    const normals = new Float32Array(totalVerts * 3);
+    let offset = 0;
+
+    for (const geo of converted) {
+      const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+      const norm = geo.getAttribute('normal') as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) {
+        const dst = (offset + i) * 3;
+        positions[dst] = pos.getX(i);
+        positions[dst + 1] = pos.getY(i);
+        positions[dst + 2] = pos.getZ(i);
+        normals[dst] = norm.getX(i);
+        normals[dst + 1] = norm.getY(i);
+        normals[dst + 2] = norm.getZ(i);
+      }
+      offset += pos.count;
+      geo.dispose();
+    }
+
+    const merged = new THREE.BufferGeometry();
+    merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    return merged;
+  }
+
+  private spawnBurst(x: number, y: number, z: number, color: THREE.Color): void {
+    const count = 10;
+    for (let i = 0; i < count; i++) {
+      const idx = this.burstCursor;
+      this.burstCursor = (this.burstCursor + 1) % BURST_POOL_SIZE;
+
+      const p = this.burstPool[idx];
+      const angle = (i / count) * Math.PI * 2 + (idx % 3) * 0.2;
+      const speed = 4.5 + (i % 3) * 1.8;
+
+      p.active = true;
+      p.x = x;
+      p.y = y;
+      p.z = z;
+      p.vx = Math.cos(angle) * speed;
+      p.vy = 2.4 + (i % 4) * 1.2;
+      p.vz = Math.sin(angle) * speed;
+      p.age = 0;
+      p.lifetime = 0.46;
+      p.color.copy(color);
+      this.burstMesh.setColorAt(idx, p.color);
+    }
+    if (this.burstMesh.instanceColor) {
+      this.burstMesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  private updateBurstParticles(dt: number): void {
+    let anyUpdated = false;
+
+    for (let i = 0; i < BURST_POOL_SIZE; i++) {
+      const p = this.burstPool[i];
+      if (!p.active) {
+        continue;
+      }
+
+      anyUpdated = true;
+      p.age += dt;
+      if (p.age >= p.lifetime) {
+        p.active = false;
+        this.pos.set(0, -100, 0);
+        this.quat.identity();
+        this.mat4.compose(this.pos, this.quat, this.zeroScale);
+        this.burstMesh.setMatrixAt(i, this.mat4);
+        continue;
+      }
+
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      p.vy -= 9.5 * dt;
+
+      const lifeLeft = 1 - p.age / p.lifetime;
+      this.pos.set(p.x, p.y, p.z);
+      this.euler.set(p.age * 6, p.age * 8, 0);
+      this.quat.setFromEuler(this.euler);
+      this.scale.setScalar(lifeLeft * 1.35);
+      this.mat4.compose(this.pos, this.quat, this.scale);
+      this.burstMesh.setMatrixAt(i, this.mat4);
+    }
+
+    if (anyUpdated) {
+      this.burstMesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+}
