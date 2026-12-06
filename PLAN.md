@@ -308,6 +308,7 @@ export function applyRadialDeadzone(
   - `src/engine/AudioSystem.ts`: Prozeduraler Web-Audio-Synthesizer (ohne externe Audiodateien): weiches Flügelschlag-Rauschen (gekoppelt an Schlagstärke), fröhlicher Klang beim Einsammeln von Ringen/Früchten (unterschiedliche Tonhöhen/Akkorde), sanftes Abprall-/Wasser-Geräusch sowie dezentes Fahrtwind- & Dschungel-Ambiente; Lautstärke/Mute steuerbar.
   - Erweiterung `src/entities/birds/BirdSpecies.ts` & `src/entities/birds/ProceduralBird.ts`: Zwei weitere markant modellierte Vögel mit leicht eigenem, aber stets kinderfreundlichem Flugcharakter:
     - **Ara (Macaw):** Ausgewogener Allrounder, leuchtend rot-gelb-blau, langer Stufenschwanz.
+    - **Blauara (Hyazinthara):**: Tiefblaues Gefieder, auffällige gelbe Hautringe um die Augen und am Unterschnabelansatz. Dieser Blauara soll auch der neue Default sein.
     - **Tukan (Toucan):** Schwarzes Gefieder, weißer Brustlatz, großer orange-gelber Schnabel, besonders ruhiger Gleitflug.
     - **Kakadu (Cockatoo):** Weißes Gefieder mit gelber, sich beim Flügelschlag aufstellender Federhaube, besonders wendig.
   - `src/ui/BirdSelectMenu.ts`: Übersichtlich gestaltetes Start-/Pausen-Auswahlmenü mit nahtloser **Xbox-Controller-Navigation** (D-Pad / Linker Stick zum Wechseln, `A` zum Starten/Bestätigen, `Y` für Y-Achsen-Invertierung, `Start`/`Menu` bzw. `Esc` im Flug zum Öffnen) sowie Maus-/Tastatur-Bedienung.
