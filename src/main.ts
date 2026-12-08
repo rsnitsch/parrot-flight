@@ -358,6 +358,13 @@ function bootstrap(): void {
 
       if (flightState.flappedThisStep) {
         audio.playFlap(flightState.lastFlapStrength);
+      } else if (
+        latestInput.flapJustPressed &&
+        survivalState.performanceScale < 0.999 &&
+        flightState.flapCooldown > 0
+      ) {
+        audio.playExhaustedFlap();
+        hudOverlay.triggerExhaustedPulse();
       }
 
       if (collisionResult.collided && collisionResult.surface) {

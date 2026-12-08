@@ -45,6 +45,8 @@ export class HudOverlay {
   private readonly menuBadgeBtn: HTMLButtonElement;
   private readonly toastEl: HTMLElement;
   private readonly controlsHintEl: HTMLElement;
+  private readonly exhaustedVignetteEl: HTMLElement;
+  private readonly canvasEl: HTMLCanvasElement | null;
 
   private lastRings = -1;
   private lastFruits = -1;
@@ -63,6 +65,7 @@ export class HudOverlay {
   private fruitPopTimer = 0;
   private bananaPopTimer = 0;
   private toastTimer = 0;
+  private exhaustedPulseTimer = 0;
 
   constructor(container: HTMLElement, callbacks: HudOverlayCallbacks) {
     if (typeof document !== 'undefined' && !document.getElementById(HUD_VITALS_STYLE_ID)) {
@@ -87,6 +90,8 @@ export class HudOverlay {
     ].join(';');
 
     this.root.innerHTML = `
+      <div data-role="exhausted-vignette" style="position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(circle at center, rgba(220,38,38,0) 45%, rgba(220,38,38,0.34) 100%);transition:opacity 120ms ease-out;"></div>
+
       <div style="position:absolute;top:14px;left:16px;display:flex;flex-direction:column;gap:8px;min-width:196px;padding:10px 13px;border-radius:16px;background:rgba(10,28,36,0.72);backdrop-filter:blur(8px);border:1.5px solid rgba(255,255,255,0.18);box-shadow:0 6px 20px rgba(0,0,0,0.28);color:#f3faf8;">
         <div data-role="hunger-row" style="display:flex;align-items:center;gap:9px;padding:3px 5px;border-radius:10px;border:1px solid transparent;transition:border-color 180ms ease;">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true" style="flex-shrink:0;">
@@ -229,6 +234,11 @@ export class HudOverlay {
     this.menuBadgeBtn = this.query<HTMLButtonElement>('[data-role="menu-badge"]');
     this.toastEl = this.query('[data-role="pickup-toast"]');
     this.controlsHintEl = this.query('[data-role="controls-hint"]');
+    this.exhaustedVignetteEl = this.query('[data-role="exhausted-vignette"]');
+    this.canvasEl = container.querySelector('canvas');
+    if (this.canvasEl) {
+      this.canvasEl.style.transition = 'transform 140ms ease-out';
+    }
 
     this.invertBadgeBtn.addEventListener('click', () => {
       callbacks.onToggleInvertY();
@@ -246,6 +256,18 @@ export class HudOverlay {
 
   public setVisible(visible: boolean): void {
     this.root.style.display = visible ? 'block' : 'none';
+  }
+
+  /**
+   * Triggers a brief, subtle red vignette flash and screen zoom pulse when a
+   * flap attempt is blocked by the low-fitness forced cooldown.
+   */
+  public triggerExhaustedPulse(): void {
+    this.exhaustedPulseTimer = 0.2;
+    this.exhaustedVignetteEl.style.opacity = '1';
+    if (this.canvasEl) {
+      this.canvasEl.style.transform = 'scale(1.022)';
+    }
   }
 
   /**
@@ -430,6 +452,16 @@ export class HudOverlay {
       if (this.toastTimer <= 0) {
         this.toastEl.style.opacity = '0';
         this.toastEl.style.transform = 'translateY(8px) scale(0.92)';
+      }
+    }
+
+    if (this.exhaustedPulseTimer > 0) {
+      this.exhaustedPulseTimer -= dt;
+      if (this.exhaustedPulseTimer <= 0) {
+        this.exhaustedVignetteEl.style.opacity = '0';
+        if (this.canvasEl) {
+          this.canvasEl.style.transform = 'scale(1)';
+        }
       }
     }
   }

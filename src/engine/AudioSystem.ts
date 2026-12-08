@@ -5,6 +5,7 @@ const MUTE_STORAGE_KEY = 'parrot-flight.muted';
 const MASTER_DEFAULT_VOLUME = 0.72;
 const BOUNCE_COOLDOWN_SEC = 0.26;
 const WATER_SIP_COOLDOWN_SEC = 0.32;
+const EXHAUSTED_FLAP_COOLDOWN_SEC = 0.28;
 const TIRED_WARNING_MIN_COOLDOWN_SEC = 5.5;
 const TIRED_WARNING_MAX_COOLDOWN_SEC = 7.5;
 
@@ -36,6 +37,7 @@ export class AudioSystem {
   private bounceCooldown = 0;
   private waterSipCooldown = 0;
   private tiredWarningCooldown = 0;
+  private exhaustedFlapCooldown = 0;
   private nextChirpTimer = 3.2;
   private disposed = false;
 
@@ -130,6 +132,9 @@ export class AudioSystem {
     }
     if (this.tiredWarningCooldown > 0) {
       this.tiredWarningCooldown = Math.max(0, this.tiredWarningCooldown - dt);
+    }
+    if (this.exhaustedFlapCooldown > 0) {
+      this.exhaustedFlapCooldown = Math.max(0, this.exhaustedFlapCooldown - dt);
     }
 
     if (!this.ctx || this.ctx.state !== 'running' || !this.ambienceStarted) {
@@ -474,6 +479,59 @@ export class AudioSystem {
       filter.connect(nGain);
       nGain.connect(master);
       noise.start(now, Math.random() * 1.2, 0.27);
+    }
+  }
+
+  /**
+   * Plays a short, breathy exhaustion puff when the player tries to flap
+   * during the low-fitness forced cooldown.
+   */
+  public playExhaustedFlap(): void {
+    if (!this.canPlay() || this.exhaustedFlapCooldown > 0) {
+      return;
+    }
+    this.exhaustedFlapCooldown = EXHAUSTED_FLAP_COOLDOWN_SEC;
+
+    const ctx = this.ctx!;
+    const master = this.masterGain!;
+    const now = ctx.currentTime;
+
+    // 1. Short muffled low puff/thud.
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(165, now);
+    osc.frequency.exponentialRampToValueAtTime(92, now + 0.14);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0008, now);
+    gain.gain.linearRampToValueAtTime(0.11, now + 0.018);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+
+    osc.connect(gain);
+    gain.connect(master);
+    osc.start(now);
+    osc.stop(now + 0.17);
+
+    // 2. Quick strained breathy huff.
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.value = 1.6;
+      filter.frequency.setValueAtTime(720, now);
+      filter.frequency.exponentialRampToValueAtTime(300, now + 0.15);
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.0008, now);
+      nGain.gain.linearRampToValueAtTime(0.075, now + 0.02);
+      nGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+
+      noise.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(master);
+      noise.start(now, Math.random() * 1.2, 0.18);
     }
   }
 
