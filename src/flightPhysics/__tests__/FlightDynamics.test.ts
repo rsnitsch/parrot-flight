@@ -179,8 +179,10 @@ describe('FlightDynamics', () => {
       scale,
     );
 
-    expect(tiredFlapState.verticalBoost).toBeLessThan(fullFlapState.verticalBoost);
+    expect(tiredFlapState.verticalBoost).toBeLessThan(fullFlapState.verticalBoost * 0.5);
     expect(tiredFlapState.speed).toBeLessThan(fullFlapState.speed);
+    expect(tiredFlapState.flapCooldown).toBeCloseTo(config.flapCooldown + 2.0, 5);
+    expect(fullFlapState.flapCooldown).toBeCloseTo(config.flapCooldown, 5);
 
     // Hold prolonged steep climb at performanceScale = 0.65 and verify no stall.
     const climbState = createInitialFlightState(

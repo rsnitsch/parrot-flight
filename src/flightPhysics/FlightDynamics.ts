@@ -60,12 +60,15 @@ export class FlightDynamics {
   ): void {
     const cfg = this.config;
     const scale = clamp(performanceScale, 0.5, 1);
+    const fitnessNorm = clamp((scale - 0.65) / 0.35, 0, 1);
+    const flapScale = lerp(0.35, 1, fitnessNorm);
     const effectiveMinSpeed = cfg.minSpeed * scale;
     const effectiveCruiseSpeed = cfg.cruiseSpeed * scale;
     const effectiveMaxSpeed = cfg.maxSpeed * scale;
-    const effectiveFlapLiftImpulse = cfg.flapLiftImpulse * scale;
-    const effectiveFlapSpeedBoost = cfg.flapSpeedBoost * scale;
-    const effectiveMaxVerticalBoost = cfg.maxVerticalBoost * scale;
+    const effectiveFlapLiftImpulse = cfg.flapLiftImpulse * flapScale;
+    const effectiveFlapSpeedBoost = cfg.flapSpeedBoost * flapScale;
+    const effectiveMaxVerticalBoost = cfg.maxVerticalBoost * flapScale;
+    const effectiveFlapCooldown = cfg.flapCooldown + (1 - fitnessNorm) * 2.0;
 
     // Snapshot previous transform for smooth render interpolation.
     state.previousPosition.x = state.position.x;
@@ -141,9 +144,9 @@ export class FlightDynamics {
         effectiveMaxVerticalBoost,
       );
       state.speed = Math.min(state.speed + effectiveFlapSpeedBoost * strength, effectiveMaxSpeed);
-      state.flapCooldown = cfg.flapCooldown;
+      state.flapCooldown = effectiveFlapCooldown;
       state.flapImpulseTimer = cfg.flapPulseDuration;
-      state.lastFlapStrength = strength;
+      state.lastFlapStrength = strength * lerp(0.55, 1, fitnessNorm);
       state.flappedThisStep = true;
     }
 
