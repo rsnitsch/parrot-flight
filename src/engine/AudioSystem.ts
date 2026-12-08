@@ -4,6 +4,7 @@ import type { CollisionSurfaceType } from '../flightPhysics/CollisionResolver.ts
 const MUTE_STORAGE_KEY = 'parrot-flight.muted';
 const MASTER_DEFAULT_VOLUME = 0.72;
 const BOUNCE_COOLDOWN_SEC = 0.26;
+const WATER_SIP_COOLDOWN_SEC = 0.32;
 
 /**
  * 100% procedural Web Audio synthesizer for Parrot Flight.
@@ -12,6 +13,7 @@ const BOUNCE_COOLDOWN_SEC = 0.26;
  * - Organic wing-flap whoosh coupled to flap strength
  * - Cheerful chimes for Golden Rings, Tropical Fruits, and full completion
  * - Soft bounce / water splash / leafy rustle SFX with anti-spam cooldown
+ * - Subtle water-sip / droplet cue while skimming low over the river
  * - Speed-modulated flight airflow & subtle jungle ambience with distant bird chirps
  * - Crisp UI navigation ticks for the controller-driven Bird Select menu
  */
@@ -29,6 +31,7 @@ export class AudioSystem {
   private muted: boolean;
   private volume = MASTER_DEFAULT_VOLUME;
   private bounceCooldown = 0;
+  private waterSipCooldown = 0;
   private nextChirpTimer = 3.2;
   private disposed = false;
 
@@ -117,6 +120,9 @@ export class AudioSystem {
   ): void {
     if (this.bounceCooldown > 0) {
       this.bounceCooldown = Math.max(0, this.bounceCooldown - dt);
+    }
+    if (this.waterSipCooldown > 0) {
+      this.waterSipCooldown = Math.max(0, this.waterSipCooldown - dt);
     }
 
     if (!this.ctx || this.ctx.state !== 'running' || !this.ambienceStarted) {
@@ -348,6 +354,57 @@ export class AudioSystem {
     tGain.connect(master);
     thump.start(now);
     thump.stop(now + 0.17);
+  }
+
+  /**
+   * Plays a subtle, pleasant water-sip / droplet cue while skimming low over the river.
+   */
+  public playWaterSip(): void {
+    if (!this.canPlay() || this.waterSipCooldown > 0) {
+      return;
+    }
+    this.waterSipCooldown = WATER_SIP_COOLDOWN_SEC;
+
+    const ctx = this.ctx!;
+    const master = this.masterGain!;
+    const now = ctx.currentTime;
+
+    // 1. Soft rising sine droplet bloop.
+    const bloop = ctx.createOscillator();
+    bloop.type = 'sine';
+    const startFreq = 460 + Math.random() * 90;
+    bloop.frequency.setValueAtTime(startFreq, now);
+    bloop.frequency.exponentialRampToValueAtTime(startFreq * 1.65, now + 0.085);
+
+    const bloopGain = ctx.createGain();
+    bloopGain.gain.setValueAtTime(0.0008, now);
+    bloopGain.gain.linearRampToValueAtTime(0.075, now + 0.014);
+    bloopGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.11);
+
+    bloop.connect(bloopGain);
+    bloopGain.connect(master);
+    bloop.start(now);
+    bloop.stop(now + 0.12);
+
+    // 2. Light high-passed splash shimmer.
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'highpass';
+      filter.frequency.setValueAtTime(2400, now);
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.0008, now);
+      nGain.gain.linearRampToValueAtTime(0.032, now + 0.018);
+      nGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.12);
+
+      noise.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(master);
+      noise.start(now, Math.random() * 1.2, 0.14);
+    }
   }
 
   /**

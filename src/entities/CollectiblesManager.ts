@@ -32,8 +32,9 @@ interface CollectibleInstance {
   yaw: number;
   phase: number;
   color: THREE.Color;
-  state: 'active' | 'collecting' | 'collected';
+  state: 'active' | 'collecting' | 'collected' | 'respawning';
   animTimer: number;
+  respawnTimer: number;
 }
 
 interface BurstParticle {
@@ -50,6 +51,7 @@ interface BurstParticle {
 }
 
 const COLLECT_ANIM_DURATION = 0.28;
+const RESPAWN_ANIM_DURATION = 0.45;
 const RING_PICKUP_RADIUS = 3.85;
 const FRUIT_PICKUP_RADIUS = 2.65;
 const BURST_POOL_SIZE = 48;
@@ -173,6 +175,7 @@ export class CollectiblesManager {
         color: goldColor.clone(),
         state: 'active',
         animTimer: 0,
+        respawnTimer: 0,
       });
     }
 
@@ -233,6 +236,7 @@ export class CollectiblesManager {
         color: col,
         state: 'active',
         animTimer: 0,
+        respawnTimer: 0,
       });
     }
     if (this.fruitBodyMesh.instanceColor) {
@@ -275,6 +279,7 @@ export class CollectiblesManager {
         color: bananaSparkleColor.clone(),
         state: 'active',
         animTimer: 0,
+        respawnTimer: 0,
       });
     }
     if (bananaSpecs.length === 0) {
@@ -418,7 +423,14 @@ export class CollectiblesManager {
       const item = this.items[i];
 
       if (item.state === 'collected') {
-        continue;
+        item.respawnTimer -= dt;
+        if (item.respawnTimer <= 0) {
+          item.state = 'respawning';
+          item.animTimer = 0;
+          item.respawnTimer = 0;
+        } else {
+          continue;
+        }
       }
 
       const bobOffset = Math.sin(t * 2.3 + item.phase) * 0.45;
@@ -431,6 +443,8 @@ export class CollectiblesManager {
         const progress = Math.min(1, item.animTimer / COLLECT_ANIM_DURATION);
         if (progress >= 1) {
           item.state = 'collected';
+          item.respawnTimer =
+            item.kind === 'ring' ? 40 + Math.random() * 10 : 25 + Math.random() * 10;
           this.pos.set(item.baseX, -200, item.baseZ);
           this.quat.identity();
           this.mat4.compose(this.pos, this.quat, this.zeroScale);
@@ -452,6 +466,20 @@ export class CollectiblesManager {
             : 1.42 * (1 - (progress - 0.3) / 0.7);
         extraSpin = progress * 5.2;
         liftOffset = progress * 1.4;
+      } else if (item.state === 'respawning') {
+        item.animTimer += dt;
+        const progress = Math.min(1, item.animTimer / RESPAWN_ANIM_DURATION);
+        if (progress >= 1) {
+          item.state = 'active';
+          item.animTimer = 0;
+          s = 1;
+        } else {
+          // Smooth ease-out-back pop-in (0 -> ~1.12 -> 1.0).
+          const c1 = 2.0;
+          const c3 = c1 + 1;
+          const u = progress - 1;
+          s = Math.max(0.001, 1 + c3 * u * u * u + c1 * u * u);
+        }
       }
 
       const y = item.baseY + bobOffset + liftOffset;

@@ -19,6 +19,11 @@ import {
 import { createFlightConfig, type FlightConfig } from './flightPhysics/FlightConfig.ts';
 import { FlightDynamics } from './flightPhysics/FlightDynamics.ts';
 import { createInitialFlightState } from './flightPhysics/FlightState.ts';
+import {
+  createInitialSurvivalState,
+  SurvivalSystem,
+  type SurvivalStepInput,
+} from './flightPhysics/SurvivalSystem.ts';
 import { InputManager } from './input/InputManager.ts';
 import { BirdSelectMenu } from './ui/BirdSelectMenu.ts';
 import { HudOverlay } from './ui/HudOverlay.ts';
@@ -94,6 +99,14 @@ function bootstrap(): void {
 
   const flightConfig = createFlightConfig(baseFlightOverrides, initialSpecies.flightModifiers);
   const flightDynamics = new FlightDynamics(flightConfig);
+  const survivalSystem = new SurvivalSystem();
+  const survivalState = createInitialSurvivalState();
+  const survivalStepInput: SurvivalStepInput = {
+    dt: 0,
+    flappedThisStep: false,
+    isOverWater: false,
+    heightAboveWater: 0,
+  };
   const collisionResolver = new CollisionResolver({
     birdRadius: BIRD_COLLIDER_RADIUS,
     softBoundaryStart: biome.terrain.softBoundaryStart,
@@ -236,6 +249,7 @@ function bootstrap(): void {
   let latestInput = inputManager.poll();
   hudOverlay.update(
     collectibles.getScore(),
+    survivalState,
     latestInput.invertY,
     hitboxDebug.isVisible(),
     audio.isMuted(),
@@ -300,13 +314,32 @@ function bootstrap(): void {
 
       // Pass -1000 floor to FlightDynamics so CollisionResolver handles sloped terrain,
       // river water, and SpatialGrid tree colliders with upward-biased bounce normals.
-      flightDynamics.step(flightState, latestInput, fixedDt, -1000);
+      flightDynamics.step(
+        flightState,
+        latestInput,
+        fixedDt,
+        -1000,
+        survivalState.performanceScale,
+      );
       const collisionResult = collisionResolver.resolve(
         flightState,
         flightDynamics.getConfig(),
         worldCollision,
         fixedDt,
       );
+
+      survivalStepInput.dt = fixedDt;
+      survivalStepInput.flappedThisStep = flightState.flappedThisStep;
+      survivalStepInput.isOverWater = terrain.isWaterAt(
+        flightState.position.x,
+        flightState.position.z,
+      );
+      survivalStepInput.heightAboveWater = flightState.position.y - terrain.getWaterLevel();
+      survivalSystem.step(survivalState, survivalStepInput);
+
+      if (survivalState.isDrinking) {
+        audio.playWaterSip();
+      }
 
       if (flightState.flappedThisStep) {
         audio.playFlap(flightState.lastFlapStrength);
@@ -320,12 +353,11 @@ function bootstrap(): void {
         flightState.previousPosition,
         flightState.position,
         (event) => {
-          const allDone =
-            event.score.ringsCollected >= event.score.totalRings &&
-            event.score.fruitsCollected >= event.score.totalFruits &&
-            event.score.totalRings + event.score.totalFruits > 0;
-          hudOverlay.notifyPickup(event.kind, event.score);
-          audio.playPickup(event.kind, allDone);
+          if (event.kind === 'fruit' || event.kind === 'banana') {
+            survivalSystem.feed(survivalState, event.kind);
+          }
+          hudOverlay.notifyPickup(event.kind);
+          audio.playPickup(event.kind, false);
         },
       );
 
@@ -390,6 +422,7 @@ function bootstrap(): void {
       } else {
         hudOverlay.update(
           collectibles.getScore(),
+          survivalState,
           latestInput.invertY,
           hitboxDebug.isVisible(),
           audio.isMuted(),
