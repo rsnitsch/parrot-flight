@@ -29,10 +29,9 @@ Keep all survival logic strictly free of `THREE` imports so it remains unit-test
 - **Kid-friendly performance scaling**:
   - `limiting = Math.min(hunger, thirst)`.
   - Above `25`: `performanceScale = 1.0`.
-  - Below `25`: linear ramp down to `0.65` at `0`:
-    `0.65 + 0.35 * clamp(limiting / 25, 0, 1)`.
+  - Below `25`: linear ramp down to `0.65` at `0`: `0.65 + 0.35 * clamp(limiting / 25, 0, 1)`.
 
----
+______________________________________________________________________
 
 ### 2. Flight Physics Scaling (`src/flightPhysics/`)
 
@@ -44,10 +43,10 @@ Keep all survival logic strictly free of `THREE` imports so it remains unit-test
 - Clamp `scale = clamp(performanceScale, 0.5, 1)` and apply it to effective `minSpeed`, `cruiseSpeed`, `maxSpeed`,
   `flapLiftImpulse`, `flapSpeedBoost`, and `maxVerticalBoost`.
 - Update the `isGliding` check to compare against `effectiveCruiseSpeed * 0.96`.
-- Because `effectiveMinSpeed = cfg.minSpeed * scale > 0` (e.g. `9 * 0.65 = 5.85 m/s`), the bird can never stall or
-  crash even at `0` Hunger/Thirst.
+- Because `effectiveMinSpeed = cfg.minSpeed * scale > 0` (e.g. `9 * 0.65 = 5.85 m/s`), the bird can never stall or crash
+  even at `0` Hunger/Thirst.
 
----
+______________________________________________________________________
 
 ### 3. Collectible Regeneration (`src/entities/`)
 
@@ -65,7 +64,7 @@ Keep all survival logic strictly free of `THREE` imports so it remains unit-test
     (`0 -> 1.12 -> 1.0`), then transition back to `'active'`.
 - `checkPickups` and `readDebugHitbox` continue to only match `item.state === 'active'`.
 
----
+______________________________________________________________________
 
 ### 4. HUD & Procedural Audio Feedback (`src/ui/`, `src/engine/`)
 
@@ -87,7 +86,7 @@ Keep all survival logic strictly free of `THREE` imports so it remains unit-test
   synthesizes a subtle, pleasant water-sip / droplet cue (soft rising sine bloop + light high-passed splash shimmer)
   while skimming the river.
 
----
+______________________________________________________________________
 
 ### 5. Main Loop Wiring (`src/main.ts`)
 
@@ -97,14 +96,14 @@ Keep all survival logic strictly free of `THREE` imports so it remains unit-test
 - In `onFixedUpdate` (only while flying, paused when Bird Select menu is open):
   - Pass `survivalState.performanceScale` into `flightDynamics.step(...)`.
   - Query `isOverWater = terrain.isWaterAt(x, z)` and `heightAboveWater = y - terrain.getWaterLevel()`.
-  - Step `survivalSystem.step(survivalState, { dt: fixedDt, flappedThisStep: flightState.flappedThisStep, isOverWater,
-    heightAboveWater })`.
+  - Step
+    `survivalSystem.step(survivalState, { dt: fixedDt, flappedThisStep: flightState.flappedThisStep, isOverWater, heightAboveWater })`.
   - If `survivalState.isDrinking`, call `audio.playWaterSip()`.
   - On pickup of `'fruit'` or `'banana'`, call `survivalSystem.feed(survivalState, event.kind)`.
   - Pass `allDone = false` (or remove `allDone`) when calling `audio.playPickup(event.kind)`.
 - In `onRender`, pass `survivalState` to `hudOverlay.update(...)`.
 
----
+______________________________________________________________________
 
 ### 6. Unit Tests (`src/flightPhysics/__tests__/`)
 
@@ -133,8 +132,8 @@ npm run build
 
 ### Manual Verification
 
-- Fly through rings, fruits, and bananas and verify they respawn smoothly after ~25–35s (food) / ~40–50s (rings) with
-  a pop-in animation and that HUD counters increment continuously.
+- Fly through rings, fruits, and bananas and verify they respawn smoothly after ~25–35s (food) / ~40–50s (rings) with a
+  pop-in animation and that HUD counters increment continuously.
 - Fly until Hunger or Thirst drops below `25%` and verify the HUD bar pulses gently and flight speed/flap lift feels
   noticeably slower without ever stalling or crashing.
 - Eat a fruit/banana to confirm Hunger refills immediately; skim low over the river (`<= 3.5m`) to confirm Thirst
