@@ -24,7 +24,7 @@ describe('BirdSpecies registry (Milestone 4 + Delta 001)', () => {
 
     expect(getBirdSpeciesConfig('spix_macaw')).toBe(SPIX_MACAW_CONFIG);
     expect(SPIX_MACAW_CONFIG.scale).toBe(0.92);
-    expect(SPIX_MACAW_CONFIG.palette.headColor).toBe('#9fb8cc');
+    expect(SPIX_MACAW_CONFIG.palette.headColor).toBe('#1ca7ec');
     expect(SPIX_MACAW_CONFIG.flightModifiers.turnMultiplier).toBeGreaterThan(
       HYACINTH_MACAW_CONFIG.flightModifiers.turnMultiplier,
     );

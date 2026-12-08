@@ -281,7 +281,7 @@ export class ProceduralBird {
     headMesh.castShadow = true;
     headGroup.add(headMesh);
 
-    // Species-specific head crown / Cockatoo articulated yellow crest.
+    // Species-specific head crown / Cockatoo articulated yellow crest / Spix's Macaw head tuft.
     if (species.id === 'cockatoo') {
       this.buildCockatooCrest(headGroup, pal.crestColor ?? '#facc15');
     } else {
@@ -290,6 +290,24 @@ export class ProceduralBird {
       const crownMesh = new THREE.Mesh(crownGeo, pal.headColor ? headMat : bodySecondaryMat);
       crownMesh.position.set(0, 0.22, 0.04);
       headGroup.add(crownMesh);
+
+      if (species.id === 'spix_macaw') {
+        // Playful 3-feather "Rio" head tuft sweeping up and back from the crown.
+        const tuftSpecs = [
+          { x: -0.04, y: 0.34, z: 0.12, rx: -0.55, rz: 0.16, len: 0.28 },
+          { x: 0.0, y: 0.37, z: 0.16, rx: -0.78, rz: 0.0, len: 0.34 },
+          { x: 0.04, y: 0.33, z: 0.2, rx: -1.02, rz: -0.16, len: 0.25 },
+        ];
+        for (const t of tuftSpecs) {
+          const tuftGeo = this.trackGeo(new THREE.ConeGeometry(0.045, t.len, 6));
+          tuftGeo.scale(0.65, 1, 1.15);
+          const tuft = new THREE.Mesh(tuftGeo, headMat);
+          tuft.position.set(t.x, t.y, t.z);
+          tuft.rotation.set(t.rx, 0, t.rz);
+          tuft.castShadow = true;
+          headGroup.add(tuft);
+        }
+      }
     }
 
     // Facial markings, eye rings, and eyes.
