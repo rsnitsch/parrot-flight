@@ -776,12 +776,12 @@ export class InstancedFoliage {
       color.set(p.crownColor);
       crownMesh.setColorAt(i, color);
 
-      // Compute canopy bottom so limbs always maintain a clear gap below the foliage.
+      // Compute canopy bottom so limbs stay visibly clear below the foliage without a bare gap.
       const canopyBottomY = crownOriginY - p.crownScale * 0.24;
-      const minCrownClearance = 4.5;
+      const minCrownClearance = 1.8;
       const maxAllowedTipY = canopyBottomY - minCrownClearance;
 
-      // 4 randomized limbs starting in the lower-to-mid trunk (24%-62% height) at 5-20 deg.
+      // 4 randomized limbs spanning from lower trunk up to below the canopy (26%-74% height) at 5-20 deg.
       const baseYaw = p.rotY + rng.range(0, Math.PI * 0.5);
       for (let l = 0; l < LIMBS_PER_TREE; l++) {
         const worldYaw = baseYaw + l * (Math.PI * 0.5) + rng.range(-0.42, 0.42);
@@ -789,8 +789,8 @@ export class InstancedFoliage {
         const limbLen = rng.range(6.8, 10.2) * p.trunkScaleXZ;
         const limbRise = Math.sin(elevationRad) * limbLen;
 
-        // Spread limbs from lower trunk upward while clamping strictly below canopy clearance.
-        const tierFrac = 0.24 + (l / LIMBS_PER_TREE) * 0.36 + rng.range(-0.04, 0.04);
+        // Spread limbs evenly from lower trunk upward while clamping below canopy clearance.
+        const tierFrac = 0.26 + (l / (LIMBS_PER_TREE - 1)) * 0.48 + rng.range(-0.03, 0.03);
         const rawStartY = p.y + p.trunkH * tierFrac;
         const maxStartY = maxAllowedTipY - limbRise;
         const startY = Math.min(rawStartY, maxStartY);
