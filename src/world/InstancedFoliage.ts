@@ -655,7 +655,7 @@ export class InstancedFoliage {
       return;
     }
 
-    // 1. Giant Trunk + 5 Buttress Root Fins + 4 Visible Upper Limbs in 1:1 meter proportions (ref height 34m).
+    // 1. Giant Trunk + 5 Buttress Root Fins in 1:1 meter proportions (ref height 34m).
     const REF_TRUNK_H = 34;
     const trunkParts: Array<{ geometry: THREE.BufferGeometry; shade: number }> = [];
 
@@ -674,30 +674,17 @@ export class InstancedFoliage {
       trunkParts.push({ geometry: fin, shade: 0.82 });
     }
 
-    // 4 distinct thick sideways/angled limbs extending from 62%-84% height outward at 42-58 deg.
-    const limbSpecs = [
-      { yaw: 0.25, yFrac: 0.63, outDist: 8.2, rise: 6.4, radBase: 0.62, radTip: 0.3 },
-      { yaw: 1.82, yFrac: 0.7, outDist: 9.2, rise: 6.8, radBase: 0.66, radTip: 0.32 },
-      { yaw: 3.4, yFrac: 0.76, outDist: 7.8, rise: 5.8, radBase: 0.58, radTip: 0.28 },
-      { yaw: 4.95, yFrac: 0.82, outDist: 8.6, rise: 5.4, radBase: 0.6, radTip: 0.29 },
-    ];
-
-    for (const limb of limbSpecs) {
-      const startY = limb.yFrac * REF_TRUNK_H;
-      const segLen = Math.hypot(limb.outDist, limb.rise);
-      const limbGeo = new THREE.CylinderGeometry(limb.radTip, limb.radBase, segLen, 7);
-      // Cylinder starts along +Y; tilt outward toward +Z by 42-58 deg from vertical.
-      const pitchFromVertical = Math.atan2(limb.outDist, limb.rise);
-      limbGeo.rotateX(pitchFromVertical);
-      limbGeo.translate(0, startY + limb.rise * 0.5, limb.outDist * 0.5);
-      limbGeo.rotateY(limb.yaw);
-      trunkParts.push({ geometry: limbGeo, shade: 0.92 });
-    }
-
     const giantTrunkGeo = mergePartGeometries(trunkParts);
     this.geometries.push(giantTrunkGeo);
 
-    // 2. Broad Multi-Lobed Canopy (6 flattened icosahedron lobes).
+    // 2. Separate unit-length tapered limb geometry (+Z from 0 to 1) for per-limb variation.
+    const rawLimb = new THREE.CylinderGeometry(0.24, 0.54, 1.0, 7);
+    rawLimb.translate(0, 0.5, 0);
+    rawLimb.rotateX(Math.PI * 0.5);
+    const giantLimbGeo = mergePartGeometries([{ geometry: rawLimb, shade: 0.92 }]);
+    this.geometries.push(giantLimbGeo);
+
+    // 3. Broad Multi-Lobed Canopy (6 flattened icosahedron lobes).
     const crownParts: Array<{ geometry: THREE.BufferGeometry; shade: number }> = [];
 
     const centerDome = new THREE.IcosahedronGeometry(1.02, 1);
@@ -710,15 +697,16 @@ export class InstancedFoliage {
     upperCrown.translate(0.06, 0.56, -0.05);
     crownParts.push({ geometry: upperCrown, shade: 1.12 });
 
-    for (let i = 0; i < limbSpecs.length; i++) {
-      const limb = limbSpecs[i];
+    const lobeYaws = [0.25, 1.82, 3.4, 4.95];
+    for (let i = 0; i < lobeYaws.length; i++) {
+      const yaw = lobeYaws[i];
       const lobe = new THREE.IcosahedronGeometry(0.72, 1);
       lobe.scale(1.12, 0.46, 1.05);
       const radial = 0.78 + (i % 2) * 0.08;
       lobe.translate(
-        Math.sin(limb.yaw) * radial,
+        Math.sin(yaw) * radial,
         0.12 + (i % 2) * 0.06,
-        Math.cos(limb.yaw) * radial,
+        Math.cos(yaw) * radial,
       );
       crownParts.push({ geometry: lobe, shade: i % 2 === 0 ? 0.88 : 1.02 });
     }
@@ -741,9 +729,18 @@ export class InstancedFoliage {
     });
     this.materials.push(trunkMat, crownMat);
 
+    const LIMBS_PER_TREE = 4;
     const trunkMesh = new THREE.InstancedMesh(giantTrunkGeo, trunkMat, placements.length);
     trunkMesh.castShadow = true;
     trunkMesh.receiveShadow = true;
+
+    const limbMesh = new THREE.InstancedMesh(
+      giantLimbGeo,
+      trunkMat,
+      placements.length * LIMBS_PER_TREE,
+    );
+    limbMesh.castShadow = true;
+    limbMesh.receiveShadow = true;
 
     const crownMesh = new THREE.InstancedMesh(giantCrownGeo, crownMat, placements.length);
     crownMesh.castShadow = true;
@@ -755,6 +752,8 @@ export class InstancedFoliage {
     const scale = new THREE.Vector3();
     const euler = new THREE.Euler();
     const color = new THREE.Color();
+
+    let limbInstanceIdx = 0;
 
     for (let i = 0; i < placements.length; i++) {
       const p = placements[i];
@@ -777,15 +776,42 @@ export class InstancedFoliage {
       color.set(p.crownColor);
       crownMesh.setColorAt(i, color);
 
-      // Expose upper-limb world anchor positions for CollectiblesManager banana placement.
-      for (let l = 0; l < limbSpecs.length; l++) {
-        const limb = limbSpecs[l];
-        const worldYaw = p.rotY + limb.yaw;
-        const distOut = limb.outDist * p.trunkScaleXZ * 0.85;
+      // Compute canopy bottom so limbs always maintain a clear gap below the foliage.
+      const canopyBottomY = crownOriginY - p.crownScale * 0.24;
+      const minCrownClearance = 4.5;
+      const maxAllowedTipY = canopyBottomY - minCrownClearance;
+
+      // 4 randomized limbs starting in the lower-to-mid trunk (24%-62% height) at 5-20 deg.
+      const baseYaw = p.rotY + rng.range(0, Math.PI * 0.5);
+      for (let l = 0; l < LIMBS_PER_TREE; l++) {
+        const worldYaw = baseYaw + l * (Math.PI * 0.5) + rng.range(-0.42, 0.42);
+        const elevationRad = THREE.MathUtils.degToRad(rng.range(5, 20));
+        const limbLen = rng.range(6.8, 10.2) * p.trunkScaleXZ;
+        const limbRise = Math.sin(elevationRad) * limbLen;
+
+        // Spread limbs from lower trunk upward while clamping strictly below canopy clearance.
+        const tierFrac = 0.24 + (l / LIMBS_PER_TREE) * 0.36 + rng.range(-0.04, 0.04);
+        const rawStartY = p.y + p.trunkH * tierFrac;
+        const maxStartY = maxAllowedTipY - limbRise;
+        const startY = Math.min(rawStartY, maxStartY);
+        const thickScale = p.trunkScaleXZ * rng.range(0.85, 1.12);
+
+        pos.set(p.x, startY, p.z);
+        euler.set(-elevationRad, worldYaw, 0, 'YXZ');
+        quat.setFromEuler(euler);
+        scale.set(thickScale, thickScale, limbLen);
+        mat4.compose(pos, quat, scale);
+        limbMesh.setMatrixAt(limbInstanceIdx, mat4);
+        color.set(p.trunkColor);
+        limbMesh.setColorAt(limbInstanceIdx, color);
+        limbInstanceIdx++;
+
+        // Expose outer-limb world anchor positions for CollectiblesManager banana placement.
+        const horizReach = Math.cos(elevationRad) * limbLen * 0.82;
         this.giantTreeAnchors.push({
-          x: p.x + Math.sin(worldYaw) * distOut,
-          y: p.y + (limb.yFrac * REF_TRUNK_H + limb.rise * 0.72) * scaleY,
-          z: p.z + Math.cos(worldYaw) * distOut,
+          x: p.x + Math.sin(worldYaw) * horizReach,
+          y: startY + limbRise * 0.82,
+          z: p.z + Math.cos(worldYaw) * horizReach,
         });
       }
 
@@ -806,8 +832,9 @@ export class InstancedFoliage {
     }
 
     this.finalizeInstancedMesh(trunkMesh);
+    this.finalizeInstancedMesh(limbMesh);
     this.finalizeInstancedMesh(crownMesh);
-    this.group.add(trunkMesh, crownMesh);
+    this.group.add(trunkMesh, limbMesh, crownMesh);
   }
 
   private buildBushes(
