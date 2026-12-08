@@ -655,41 +655,41 @@ export class InstancedFoliage {
       return;
     }
 
-    // 1. Giant Trunk + 5 Buttress Root Fins + 4 Visible Upper Limbs (unit height 1).
+    // 1. Giant Trunk + 5 Buttress Root Fins + 4 Visible Upper Limbs in 1:1 meter proportions (ref height 34m).
+    const REF_TRUNK_H = 34;
     const trunkParts: Array<{ geometry: THREE.BufferGeometry; shade: number }> = [];
 
-    const mainTrunk = new THREE.CylinderGeometry(0.92, 1.68, 1.0, 9);
-    mainTrunk.translate(0, 0.5, 0);
+    const mainTrunk = new THREE.CylinderGeometry(0.92, 1.68, REF_TRUNK_H, 9);
+    mainTrunk.translate(0, REF_TRUNK_H * 0.5, 0);
     trunkParts.push({ geometry: mainTrunk, shade: 1.0 });
 
     // 5 wide flared buttress root fins around the base.
     const buttressCount = 5;
     for (let b = 0; b < buttressCount; b++) {
       const yaw = (b / buttressCount) * Math.PI * 2 + 0.15;
-      const fin = new THREE.BoxGeometry(0.55, 0.28, 2.3);
-      fin.rotateX(0.38);
-      fin.translate(0, 0.11, 1.35);
+      const fin = new THREE.BoxGeometry(0.62, 5.2, 2.8);
+      fin.rotateX(-0.34);
+      fin.translate(0, 2.1, 1.55);
       fin.rotateY(yaw);
       trunkParts.push({ geometry: fin, shade: 0.82 });
     }
 
-    // 4 distinct thick horizontal/angled limbs extending from 62%-84% height outward at 40-58 deg.
+    // 4 distinct thick sideways/angled limbs extending from 62%-84% height outward at 42-58 deg.
     const limbSpecs = [
-      { yaw: 0.25, yFrac: 0.64, outDist: 4.4, riseFrac: 0.12, radBase: 0.52, radTip: 0.26 },
-      { yaw: 1.82, yFrac: 0.71, outDist: 4.8, riseFrac: 0.14, radBase: 0.54, radTip: 0.27 },
-      { yaw: 3.4, yFrac: 0.77, outDist: 4.3, riseFrac: 0.11, radBase: 0.48, radTip: 0.24 },
-      { yaw: 4.95, yFrac: 0.83, outDist: 4.6, riseFrac: 0.13, radBase: 0.5, radTip: 0.25 },
+      { yaw: 0.25, yFrac: 0.63, outDist: 8.2, rise: 6.4, radBase: 0.62, radTip: 0.3 },
+      { yaw: 1.82, yFrac: 0.7, outDist: 9.2, rise: 6.8, radBase: 0.66, radTip: 0.32 },
+      { yaw: 3.4, yFrac: 0.76, outDist: 7.8, rise: 5.8, radBase: 0.58, radTip: 0.28 },
+      { yaw: 4.95, yFrac: 0.82, outDist: 8.6, rise: 5.4, radBase: 0.6, radTip: 0.29 },
     ];
 
     for (const limb of limbSpecs) {
-      // Build limb in local trunk space (where X/Z are scaled by trunkScaleXZ ~1.0 and Y by trunkH ~34).
-      // Visual length ~4.5m out and ~4m up (~45 deg).
-      const segLen = Math.hypot(limb.outDist, limb.riseFrac);
-      const limbGeo = new THREE.CylinderGeometry(limb.radTip, limb.radBase, segLen, 6);
-      // Cylinder starts along +Y; rotate toward +Z and upward.
-      const pitchFromVertical = Math.atan2(limb.outDist, limb.riseFrac);
+      const startY = limb.yFrac * REF_TRUNK_H;
+      const segLen = Math.hypot(limb.outDist, limb.rise);
+      const limbGeo = new THREE.CylinderGeometry(limb.radTip, limb.radBase, segLen, 7);
+      // Cylinder starts along +Y; tilt outward toward +Z by 42-58 deg from vertical.
+      const pitchFromVertical = Math.atan2(limb.outDist, limb.rise);
       limbGeo.rotateX(pitchFromVertical);
-      limbGeo.translate(0, limb.yFrac + limb.riseFrac * 0.5, limb.outDist * 0.5);
+      limbGeo.translate(0, startY + limb.rise * 0.5, limb.outDist * 0.5);
       limbGeo.rotateY(limb.yaw);
       trunkParts.push({ geometry: limbGeo, shade: 0.92 });
     }
@@ -761,8 +761,9 @@ export class InstancedFoliage {
       euler.set(0, p.rotY, 0);
       quat.setFromEuler(euler);
 
+      const scaleY = p.trunkH / REF_TRUNK_H;
       pos.set(p.x, p.y, p.z);
-      scale.set(p.trunkScaleXZ, p.trunkH, p.trunkScaleXZ);
+      scale.set(p.trunkScaleXZ, scaleY, p.trunkScaleXZ);
       mat4.compose(pos, quat, scale);
       trunkMesh.setMatrixAt(i, mat4);
       color.set(p.trunkColor);
@@ -783,7 +784,7 @@ export class InstancedFoliage {
         const distOut = limb.outDist * p.trunkScaleXZ * 0.85;
         this.giantTreeAnchors.push({
           x: p.x + Math.sin(worldYaw) * distOut,
-          y: p.y + (limb.yFrac + limb.riseFrac * 0.65) * p.trunkH,
+          y: p.y + (limb.yFrac * REF_TRUNK_H + limb.rise * 0.72) * scaleY,
           z: p.z + Math.cos(worldYaw) * distOut,
         });
       }
