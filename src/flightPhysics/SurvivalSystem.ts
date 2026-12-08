@@ -43,6 +43,8 @@ export interface SurvivalStepInput {
   isOverWater: boolean;
   /** Bird altitude above the water surface in meters. */
   heightAboveWater: number;
+  /** Optional debug multiplier for hunger/thirst decay rates (defaults to 1). */
+  decayMultiplier?: number;
 }
 
 export const DEFAULT_SURVIVAL_CONFIG: Readonly<SurvivalConfig> = {
@@ -96,13 +98,14 @@ export class SurvivalSystem {
   public step(state: SurvivalState, input: Readonly<SurvivalStepInput>): void {
     const cfg = this.config;
     const dt = Math.max(0, input.dt);
+    const decayMult = Math.max(0, input.decayMultiplier ?? 1);
 
     // 1. Hunger decay (+ slight extra effort on flap).
     let hungerDrain = cfg.baseHungerDecayPerSec * dt;
     if (input.flappedThisStep) {
       hungerDrain += cfg.flapHungerCost;
     }
-    state.hunger = clamp(state.hunger - hungerDrain, 0, 100);
+    state.hunger = clamp(state.hunger - hungerDrain * decayMult, 0, 100);
 
     // 2. Thirst refill while skimming low over water, otherwise gradual decay.
     const canDrink = input.isOverWater && input.heightAboveWater <= cfg.maxDrinkAltitude;
@@ -115,7 +118,7 @@ export class SurvivalSystem {
       if (input.flappedThisStep) {
         thirstDrain += cfg.flapThirstCost;
       }
-      state.thirst = clamp(state.thirst - thirstDrain, 0, 100);
+      state.thirst = clamp(state.thirst - thirstDrain * decayMult, 0, 100);
       state.isDrinking = false;
     }
 

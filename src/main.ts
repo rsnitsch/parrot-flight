@@ -106,7 +106,17 @@ function bootstrap(): void {
     flappedThisStep: false,
     isOverWater: false,
     heightAboveWater: 0,
+    decayMultiplier: 1,
   };
+  let fastDecayDebug = false;
+  const onDebugKeyDown = (e: KeyboardEvent): void => {
+    if (e.code === 'F4' && !e.repeat) {
+      e.preventDefault();
+      fastDecayDebug = !fastDecayDebug;
+      console.info(`[Debug] Fast hunger/thirst decay (5x): ${fastDecayDebug ? 'ON' : 'OFF'}`);
+    }
+  };
+  window.addEventListener('keydown', onDebugKeyDown);
   const collisionResolver = new CollisionResolver({
     birdRadius: BIRD_COLLIDER_RADIUS,
     softBoundaryStart: biome.terrain.softBoundaryStart,
@@ -335,6 +345,7 @@ function bootstrap(): void {
         flightState.position.z,
       );
       survivalStepInput.heightAboveWater = flightState.position.y - terrain.getWaterLevel();
+      survivalStepInput.decayMultiplier = fastDecayDebug ? 5 : 1;
       survivalSystem.step(survivalState, survivalStepInput);
 
       if (survivalState.isDrinking) {
@@ -442,6 +453,7 @@ function bootstrap(): void {
   gameLoop.start();
 
   window.addEventListener('beforeunload', () => {
+    window.removeEventListener('keydown', onDebugKeyDown);
     gameLoop.stop();
     audio.dispose();
     inputManager.dispose();
