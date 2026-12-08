@@ -9,6 +9,8 @@
 - **Performance (60 FPS @ 1080p Chrome):** Use `THREE.InstancedMesh` for all repeated world objects and wildlife. Keep
   60 Hz hot loops strictly allocation-free (pre-allocated scratch vectors/matrices).
 - **Language:** All code identifiers and comments strictly in English.
+- **Markdown:** Follow `.markdownlint.json` for all Markdown files (notably max line length of 120 characters). When
+  editing or creating `.md` files, format them if `mdformat` or a markdown linter is available in the environment.
 
 ## Workflow
 
