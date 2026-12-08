@@ -15,7 +15,7 @@
 ## Workflow
 
 - Always analyze the existing codebase first before proposing an implementation plan for a Delta Spec in `specs/`.
-- Save the approved implementation plan for each Delta Spec in `plans/` (e.g. `plans/001-spix-macaw-PLAN.md`).
+- Save the approved implementation plan for each Delta Spec in `plans/` (e.g. `plans/001-spix-macaw.md`).
 - Implement only **one Delta Spec** at a time. Use a dedicated feature branch for each successive Delta Spec.
 - Run `npm run typecheck`, `npm run test`, and `npm run build` before finishing.
 - When finished, commit and push all changes to the GitHub repository and stop for manual controller testing.
