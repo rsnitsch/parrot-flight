@@ -2,7 +2,13 @@ import type {
   CollectibleKind,
   CollectibleScoreState,
 } from '../entities/CollectiblesManager.ts';
+import {
+  DEFAULT_SURVIVAL_CONFIG,
+  type SurvivalState,
+} from '../flightPhysics/SurvivalSystem.ts';
 import type { ActiveInputDevice } from '../input/InputTypes.ts';
+
+const HUD_VITALS_STYLE_ID = 'hud-vitals-pulse-style';
 
 export interface HudOverlayCallbacks {
   onToggleInvertY: () => void;
@@ -13,8 +19,9 @@ export interface HudOverlayCallbacks {
 
 /**
  * Kid-friendly tropical HUD displaying Golden Ring & Tropical Fruit counters,
- * animated pickup pop notifications, live Sound / Y-axis / Hitbox / Menu badges,
- * and concise controller/keyboard hints. Avoids per-frame DOM writes when idle.
+ * Hunger, Thirst & Fitness vitals bars, animated pickup pop notifications, live
+ * Sound / Y-axis / Hitbox / Menu badges, and concise controller/keyboard hints.
+ * Avoids per-frame DOM writes when idle.
  */
 export class HudOverlay {
   private readonly root: HTMLDivElement;
@@ -24,19 +31,33 @@ export class HudOverlay {
   private readonly fruitCountEl: HTMLElement;
   private readonly bananaPillEl: HTMLElement;
   private readonly bananaCountEl: HTMLElement;
+  private readonly hungerRowEl: HTMLElement;
+  private readonly hungerFillEl: HTMLElement;
+  private readonly hungerPctEl: HTMLElement;
+  private readonly thirstRowEl: HTMLElement;
+  private readonly thirstFillEl: HTMLElement;
+  private readonly thirstPctEl: HTMLElement;
+  private readonly fitnessTrackEl: HTMLElement;
+  private readonly fitnessFillEl: HTMLElement;
+  private readonly fitnessPctEl: HTMLElement;
   private readonly invertBadgeBtn: HTMLButtonElement;
   private readonly hitboxBadgeBtn: HTMLButtonElement;
   private readonly muteBadgeBtn: HTMLButtonElement;
   private readonly menuBadgeBtn: HTMLButtonElement;
   private readonly toastEl: HTMLElement;
   private readonly controlsHintEl: HTMLElement;
+  private readonly exhaustedVignetteEl: HTMLElement;
+  private readonly canvasEl: HTMLCanvasElement | null;
 
   private lastRings = -1;
-  private lastTotalRings = -1;
   private lastFruits = -1;
-  private lastTotalFruits = -1;
   private lastBananas = -1;
-  private lastTotalBananas = -1;
+  private lastHungerPct = -1;
+  private lastThirstPct = -1;
+  private lastFitnessPct = -1;
+  private lastFitnessZero: boolean | null = null;
+  private lastHungerLow: boolean | null = null;
+  private lastThirstLow: boolean | null = null;
   private lastInvertY: boolean | null = null;
   private lastHitboxes: boolean | null = null;
   private lastMuted: boolean | null = null;
@@ -46,8 +67,25 @@ export class HudOverlay {
   private fruitPopTimer = 0;
   private bananaPopTimer = 0;
   private toastTimer = 0;
+  private exhaustedPulseTimer = 0;
 
   constructor(container: HTMLElement, callbacks: HudOverlayCallbacks) {
+    if (typeof document !== 'undefined' && !document.getElementById(HUD_VITALS_STYLE_ID)) {
+      const style = document.createElement('style');
+      style.id = HUD_VITALS_STYLE_ID;
+      style.textContent = `
+        @keyframes hud-vitals-pulse {
+          0%, 100% { transform: scale(1); box-shadow: 0 0 0 rgba(255, 110, 90, 0); }
+          50% { transform: scale(1.03); box-shadow: 0 0 14px rgba(255, 110, 90, 0.72); }
+        }
+        @keyframes hud-fitness-empty-blink {
+          0%, 100% { background-color: rgba(255, 255, 255, 0.14); }
+          50% { background-color: rgba(239, 68, 68, 0.88); }
+        }
+      `;
+      document.head.appendChild(style);
+    }
+
     this.root = document.createElement('div');
     this.root.style.cssText = [
       'position: fixed',
@@ -58,6 +96,60 @@ export class HudOverlay {
     ].join(';');
 
     this.root.innerHTML = `
+      <div data-role="exhausted-vignette" style="position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(circle at center, rgba(220,38,38,0) 45%, rgba(220,38,38,0.34) 100%);transition:opacity 120ms ease-out;"></div>
+
+      <div style="position:absolute;top:14px;left:16px;display:flex;flex-direction:column;gap:8px;min-width:196px;padding:10px 13px;border-radius:16px;background:rgba(10,28,36,0.72);backdrop-filter:blur(8px);border:1.5px solid rgba(255,255,255,0.18);box-shadow:0 6px 20px rgba(0,0,0,0.28);color:#f3faf8;">
+        <div data-role="hunger-row" style="display:flex;align-items:center;gap:9px;padding:3px 5px;border-radius:10px;border:1px solid transparent;transition:border-color 180ms ease;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true" style="flex-shrink:0;">
+            <ellipse cx="12" cy="13.5" rx="6.2" ry="6.8" fill="#ff8c24"/>
+            <ellipse cx="10.2" cy="11.2" rx="1.8" ry="2.5" fill="#ffb86c" opacity="0.72"/>
+            <path d="M12 6.5 C12 3.6, 16.2 2.9, 17.2 5.4 C15.0 6.6, 13.3 6.8, 12 6.5 Z" fill="#46d652"/>
+          </svg>
+          <div style="flex:1;display:flex;flex-direction:column;gap:3px;">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;line-height:1;">
+              <span style="font-size:10px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;color:#ffd099;">Food</span>
+              <strong data-role="hunger-pct" style="font-size:11px;font-weight:800;font-variant-numeric:tabular-nums;color:#fff7ed;">100%</strong>
+            </div>
+            <div style="height:8px;width:100%;border-radius:999px;background:rgba(255,255,255,0.14);overflow:hidden;">
+              <div data-role="hunger-fill" style="height:100%;width:100%;border-radius:999px;background:linear-gradient(90deg, #ff7a18 0%, #ffb703 48%, #7ae582 100%);transition:width 140ms linear;"></div>
+            </div>
+          </div>
+        </div>
+
+        <div data-role="thirst-row" style="display:flex;align-items:center;gap:9px;padding:3px 5px;border-radius:10px;border:1px solid transparent;transition:border-color 180ms ease;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true" style="flex-shrink:0;">
+            <path d="M12 3.2 C12 3.2, 6 10.6, 6 14.6 C6 18.0, 8.7 20.8, 12 20.8 C15.3 20.8, 18 18.0, 18 14.6 C18 10.6, 12 3.2, 12 3.2 Z" fill="#38bdf8"/>
+            <path d="M9.6 13.6 C9.6 15.8, 10.6 17.2, 12.2 17.6" stroke="#e0f7ff" stroke-width="1.8" stroke-linecap="round" opacity="0.8"/>
+          </svg>
+          <div style="flex:1;display:flex;flex-direction:column;gap:3px;">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;line-height:1;">
+              <span style="font-size:10px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;color:#a5f3fc;">Water</span>
+              <strong data-role="thirst-pct" style="font-size:11px;font-weight:800;font-variant-numeric:tabular-nums;color:#ecfeff;">100%</strong>
+            </div>
+            <div style="height:8px;width:100%;border-radius:999px;background:rgba(255,255,255,0.14);overflow:hidden;">
+              <div data-role="thirst-fill" style="height:100%;width:100%;border-radius:999px;background:linear-gradient(90deg, #0ea5e9 0%, #22d3ee 55%, #5eead4 100%);transition:width 140ms linear;"></div>
+            </div>
+          </div>
+        </div>
+
+        <div style="height:1px;background:rgba(255,255,255,0.12);margin:0 4px;"></div>
+
+        <div data-role="fitness-row" style="display:flex;align-items:center;gap:9px;padding:3px 5px;border-radius:10px;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true" style="flex-shrink:0;">
+            <path d="M13.4 2.8 L5.6 13.2 H11.5 L10.2 21.2 L18.4 10.6 H12.4 L13.4 2.8 Z" fill="#a3e635" stroke="#ecfccb" stroke-width="0.8" stroke-linejoin="round"/>
+          </svg>
+          <div style="flex:1;display:flex;flex-direction:column;gap:3px;">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;line-height:1;">
+              <span style="font-size:10px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;color:#d9f99d;">Fitness</span>
+              <strong data-role="fitness-pct" style="font-size:11px;font-weight:800;font-variant-numeric:tabular-nums;color:#f7fee7;">100%</strong>
+            </div>
+            <div data-role="fitness-track" style="height:8px;width:100%;border-radius:999px;background-color:rgba(255,255,255,0.14);overflow:hidden;">
+              <div data-role="fitness-fill" style="height:100%;width:100%;border-radius:999px;background-color:hsl(125, 82%, 52%);transition:width 140ms linear, background-color 140ms linear;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div style="position:absolute;top:14px;right:16px;display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
         <div style="display:flex;align-items:center;gap:10px;">
           <div data-role="ring-pill" style="display:flex;align-items:center;gap:9px;padding:8px 14px;border-radius:999px;background:rgba(10,28,36,0.72);backdrop-filter:blur(8px);border:1.5px solid rgba(255,212,71,0.55);box-shadow:0 6px 20px rgba(0,0,0,0.28);color:#fff9e6;transition:transform 90ms ease-out, box-shadow 140ms ease-out;">
@@ -67,7 +159,7 @@ export class HudOverlay {
             </svg>
             <div style="display:flex;flex-direction:column;line-height:1.1;">
               <span style="font-size:10px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;color:#ffe28a;">Rings</span>
-              <strong data-role="ring-count" style="font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;">0 / 0</strong>
+              <strong data-role="ring-count" style="font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;">0</strong>
             </div>
           </div>
 
@@ -80,7 +172,7 @@ export class HudOverlay {
             </svg>
             <div style="display:flex;flex-direction:column;line-height:1.1;">
               <span style="font-size:10px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;color:#ffb478;">Fruits</span>
-              <strong data-role="fruit-count" style="font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;">0 / 0</strong>
+              <strong data-role="fruit-count" style="font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;">0</strong>
             </div>
           </div>
 
@@ -92,7 +184,7 @@ export class HudOverlay {
             </svg>
             <div style="display:flex;flex-direction:column;line-height:1.1;">
               <span style="font-size:10px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;color:#fef08a;">Bananas</span>
-              <strong data-role="banana-count" style="font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;">0 / 0</strong>
+              <strong data-role="banana-count" style="font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;">0</strong>
             </div>
           </div>
         </div>
@@ -134,12 +226,26 @@ export class HudOverlay {
     this.fruitCountEl = this.query('[data-role="fruit-count"]');
     this.bananaPillEl = this.query('[data-role="banana-pill"]');
     this.bananaCountEl = this.query('[data-role="banana-count"]');
+    this.hungerRowEl = this.query('[data-role="hunger-row"]');
+    this.hungerFillEl = this.query('[data-role="hunger-fill"]');
+    this.hungerPctEl = this.query('[data-role="hunger-pct"]');
+    this.thirstRowEl = this.query('[data-role="thirst-row"]');
+    this.thirstFillEl = this.query('[data-role="thirst-fill"]');
+    this.thirstPctEl = this.query('[data-role="thirst-pct"]');
+    this.fitnessTrackEl = this.query('[data-role="fitness-track"]');
+    this.fitnessFillEl = this.query('[data-role="fitness-fill"]');
+    this.fitnessPctEl = this.query('[data-role="fitness-pct"]');
     this.invertBadgeBtn = this.query<HTMLButtonElement>('[data-role="invert-badge"]');
     this.hitboxBadgeBtn = this.query<HTMLButtonElement>('[data-role="hitbox-badge"]');
     this.muteBadgeBtn = this.query<HTMLButtonElement>('[data-role="mute-badge"]');
     this.menuBadgeBtn = this.query<HTMLButtonElement>('[data-role="menu-badge"]');
     this.toastEl = this.query('[data-role="pickup-toast"]');
     this.controlsHintEl = this.query('[data-role="controls-hint"]');
+    this.exhaustedVignetteEl = this.query('[data-role="exhausted-vignette"]');
+    this.canvasEl = container.querySelector('canvas');
+    if (this.canvasEl) {
+      this.canvasEl.style.transition = 'transform 140ms ease-out';
+    }
 
     this.invertBadgeBtn.addEventListener('click', () => {
       callbacks.onToggleInvertY();
@@ -160,45 +266,41 @@ export class HudOverlay {
   }
 
   /**
+   * Triggers a brief, subtle red vignette flash and screen zoom pulse when a
+   * flap attempt is blocked by the low-fitness forced cooldown.
+   */
+  public triggerExhaustedPulse(): void {
+    this.exhaustedPulseTimer = 0.2;
+    this.exhaustedVignetteEl.style.opacity = '1';
+    if (this.canvasEl) {
+      this.canvasEl.style.transform = 'scale(1.022)';
+    }
+  }
+
+  /**
    * Triggers a celebratory counter pop and toast notification when an item is collected.
    */
-  public notifyPickup(kind: CollectibleKind, score: Readonly<CollectibleScoreState>): void {
-    const allDone =
-      score.ringsCollected >= score.totalRings &&
-      score.fruitsCollected >= score.totalFruits &&
-      score.bananasCollected >= score.totalBananas &&
-      score.totalRings + score.totalFruits + score.totalBananas > 0;
-
+  public notifyPickup(kind: CollectibleKind): void {
     if (kind === 'ring') {
       this.ringPopTimer = 0.26;
       this.ringPillEl.style.transform = 'scale(1.13)';
       this.ringPillEl.style.boxShadow = '0 0 22px rgba(255, 212, 71, 0.65)';
-    } else if (kind === 'banana') {
-      this.bananaPopTimer = 0.26;
-      this.bananaPillEl.style.transform = 'scale(1.13)';
-      this.bananaPillEl.style.boxShadow = '0 0 22px rgba(255, 225, 53, 0.7)';
-    } else {
-      this.fruitPopTimer = 0.26;
-      this.fruitPillEl.style.transform = 'scale(1.13)';
-      this.fruitPillEl.style.boxShadow = '0 0 22px rgba(255, 140, 36, 0.65)';
-    }
-
-    if (allDone) {
-      this.toastEl.textContent = 'Jungle Explorer! All Treasures Found!';
-      this.toastEl.style.borderColor = 'rgba(70, 230, 140, 0.9)';
-      this.toastEl.style.color = '#b8ffda';
-      this.toastTimer = 3.2;
-    } else if (kind === 'ring') {
       this.toastEl.textContent = '+1 Golden Ring!';
       this.toastEl.style.borderColor = 'rgba(255, 212, 71, 0.8)';
       this.toastEl.style.color = '#ffe999';
       this.toastTimer = 1.15;
     } else if (kind === 'banana') {
+      this.bananaPopTimer = 0.26;
+      this.bananaPillEl.style.transform = 'scale(1.13)';
+      this.bananaPillEl.style.boxShadow = '0 0 22px rgba(255, 225, 53, 0.7)';
       this.toastEl.textContent = '+1 Jungle Banana!';
       this.toastEl.style.borderColor = 'rgba(255, 225, 53, 0.85)';
       this.toastEl.style.color = '#fef08a';
       this.toastTimer = 1.15;
     } else {
+      this.fruitPopTimer = 0.26;
+      this.fruitPillEl.style.transform = 'scale(1.13)';
+      this.fruitPillEl.style.boxShadow = '0 0 22px rgba(255, 140, 36, 0.65)';
       this.toastEl.textContent = '+1 Tropical Fruit!';
       this.toastEl.style.borderColor = 'rgba(255, 140, 36, 0.85)';
       this.toastEl.style.color = '#ffc999';
@@ -214,37 +316,84 @@ export class HudOverlay {
    */
   public update(
     score: Readonly<CollectibleScoreState>,
+    survival: Readonly<SurvivalState>,
     invertY: boolean,
     hitboxesVisible: boolean,
     muted: boolean,
     activeDevice: ActiveInputDevice,
     dt: number,
   ): void {
-    if (
-      score.ringsCollected !== this.lastRings ||
-      score.totalRings !== this.lastTotalRings
-    ) {
+    if (score.ringsCollected !== this.lastRings) {
       this.lastRings = score.ringsCollected;
-      this.lastTotalRings = score.totalRings;
-      this.ringCountEl.textContent = `${score.ringsCollected} / ${score.totalRings}`;
+      this.ringCountEl.textContent = `${score.ringsCollected}`;
     }
 
-    if (
-      score.fruitsCollected !== this.lastFruits ||
-      score.totalFruits !== this.lastTotalFruits
-    ) {
+    if (score.fruitsCollected !== this.lastFruits) {
       this.lastFruits = score.fruitsCollected;
-      this.lastTotalFruits = score.totalFruits;
-      this.fruitCountEl.textContent = `${score.fruitsCollected} / ${score.totalFruits}`;
+      this.fruitCountEl.textContent = `${score.fruitsCollected}`;
     }
 
-    if (
-      score.bananasCollected !== this.lastBananas ||
-      score.totalBananas !== this.lastTotalBananas
-    ) {
+    if (score.bananasCollected !== this.lastBananas) {
       this.lastBananas = score.bananasCollected;
-      this.lastTotalBananas = score.totalBananas;
-      this.bananaCountEl.textContent = `${score.bananasCollected} / ${score.totalBananas}`;
+      this.bananaCountEl.textContent = `${score.bananasCollected}`;
+    }
+
+    const hungerPct = Math.round(Math.max(0, Math.min(100, survival.hunger)));
+    if (hungerPct !== this.lastHungerPct) {
+      this.lastHungerPct = hungerPct;
+      this.hungerFillEl.style.width = `${hungerPct}%`;
+      this.hungerPctEl.textContent = `${hungerPct}%`;
+    }
+
+    const hungerLow = survival.hunger < 25;
+    if (hungerLow !== this.lastHungerLow) {
+      this.lastHungerLow = hungerLow;
+      this.hungerRowEl.style.animation = hungerLow
+        ? 'hud-vitals-pulse 1.1s ease-in-out infinite'
+        : 'none';
+      this.hungerRowEl.style.borderColor = hungerLow
+        ? 'rgba(255, 120, 90, 0.85)'
+        : 'transparent';
+    }
+
+    const thirstPct = Math.round(Math.max(0, Math.min(100, survival.thirst)));
+    if (thirstPct !== this.lastThirstPct) {
+      this.lastThirstPct = thirstPct;
+      this.thirstFillEl.style.width = `${thirstPct}%`;
+      this.thirstPctEl.textContent = `${thirstPct}%`;
+    }
+
+    const thirstLow = survival.thirst < 25;
+    if (thirstLow !== this.lastThirstLow) {
+      this.lastThirstLow = thirstLow;
+      this.thirstRowEl.style.animation = thirstLow
+        ? 'hud-vitals-pulse 1.1s ease-in-out infinite'
+        : 'none';
+      this.thirstRowEl.style.borderColor = thirstLow
+        ? 'rgba(255, 120, 90, 0.85)'
+        : 'transparent';
+    }
+
+    const minScale = DEFAULT_SURVIVAL_CONFIG.minPerformanceScale;
+    const fitnessNorm = Math.max(
+      0,
+      Math.min(1, (survival.performanceScale - minScale) / Math.max(0.001, 1 - minScale)),
+    );
+    const fitnessPct = Math.round(fitnessNorm * 100);
+    if (fitnessPct !== this.lastFitnessPct) {
+      this.lastFitnessPct = fitnessPct;
+      const hue = Math.round(fitnessNorm * 125);
+      this.fitnessFillEl.style.width = `${fitnessPct}%`;
+      this.fitnessFillEl.style.backgroundColor = `hsl(${hue}, 82%, 52%)`;
+      this.fitnessPctEl.textContent = `${fitnessPct}%`;
+    }
+
+    const fitnessZero = fitnessPct === 0;
+    if (fitnessZero !== this.lastFitnessZero) {
+      this.lastFitnessZero = fitnessZero;
+      this.fitnessTrackEl.style.animation = fitnessZero
+        ? 'hud-fitness-empty-blink 0.85s ease-in-out infinite'
+        : 'none';
     }
 
     if (invertY !== this.lastInvertY) {
@@ -318,6 +467,16 @@ export class HudOverlay {
       if (this.toastTimer <= 0) {
         this.toastEl.style.opacity = '0';
         this.toastEl.style.transform = 'translateY(8px) scale(0.92)';
+      }
+    }
+
+    if (this.exhaustedPulseTimer > 0) {
+      this.exhaustedPulseTimer -= dt;
+      if (this.exhaustedPulseTimer <= 0) {
+        this.exhaustedVignetteEl.style.opacity = '0';
+        if (this.canvasEl) {
+          this.canvasEl.style.transform = 'scale(1)';
+        }
       }
     }
   }

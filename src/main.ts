@@ -19,6 +19,11 @@ import {
 import { createFlightConfig, type FlightConfig } from './flightPhysics/FlightConfig.ts';
 import { FlightDynamics } from './flightPhysics/FlightDynamics.ts';
 import { createInitialFlightState } from './flightPhysics/FlightState.ts';
+import {
+  createInitialSurvivalState,
+  SurvivalSystem,
+  type SurvivalStepInput,
+} from './flightPhysics/SurvivalSystem.ts';
 import { InputManager } from './input/InputManager.ts';
 import { BirdSelectMenu } from './ui/BirdSelectMenu.ts';
 import { HudOverlay } from './ui/HudOverlay.ts';
@@ -94,6 +99,24 @@ function bootstrap(): void {
 
   const flightConfig = createFlightConfig(baseFlightOverrides, initialSpecies.flightModifiers);
   const flightDynamics = new FlightDynamics(flightConfig);
+  const survivalSystem = new SurvivalSystem();
+  const survivalState = createInitialSurvivalState();
+  const survivalStepInput: SurvivalStepInput = {
+    dt: 0,
+    flappedThisStep: false,
+    isOverWater: false,
+    heightAboveWater: 0,
+    decayMultiplier: 1,
+  };
+  let fastDecayDebug = false;
+  const onDebugKeyDown = (e: KeyboardEvent): void => {
+    if (e.code === 'F2' && !e.repeat) {
+      e.preventDefault();
+      fastDecayDebug = !fastDecayDebug;
+      console.info(`[Debug] Fast hunger/thirst decay (5x): ${fastDecayDebug ? 'ON' : 'OFF'}`);
+    }
+  };
+  window.addEventListener('keydown', onDebugKeyDown);
   const collisionResolver = new CollisionResolver({
     birdRadius: BIRD_COLLIDER_RADIUS,
     softBoundaryStart: biome.terrain.softBoundaryStart,
@@ -236,6 +259,7 @@ function bootstrap(): void {
   let latestInput = inputManager.poll();
   hudOverlay.update(
     collectibles.getScore(),
+    survivalState,
     latestInput.invertY,
     hitboxDebug.isVisible(),
     audio.isMuted(),
@@ -300,7 +324,13 @@ function bootstrap(): void {
 
       // Pass -1000 floor to FlightDynamics so CollisionResolver handles sloped terrain,
       // river water, and SpatialGrid tree colliders with upward-biased bounce normals.
-      flightDynamics.step(flightState, latestInput, fixedDt, -1000);
+      flightDynamics.step(
+        flightState,
+        latestInput,
+        fixedDt,
+        -1000,
+        survivalState.performanceScale,
+      );
       const collisionResult = collisionResolver.resolve(
         flightState,
         flightDynamics.getConfig(),
@@ -308,8 +338,35 @@ function bootstrap(): void {
         fixedDt,
       );
 
+      survivalStepInput.dt = fixedDt;
+      survivalStepInput.flappedThisStep = flightState.flappedThisStep;
+      survivalStepInput.isOverWater = terrain.isWaterAt(
+        flightState.position.x,
+        flightState.position.z,
+      );
+      survivalStepInput.heightAboveWater = flightState.position.y - terrain.getWaterLevel();
+      survivalStepInput.decayMultiplier = fastDecayDebug ? 5 : 1;
+      survivalSystem.step(survivalState, survivalStepInput);
+
+      if (survivalState.isDrinking) {
+        audio.playWaterSip();
+      }
+
+      if (survivalState.hunger < 25 || survivalState.thirst < 25) {
+        if (audio.playTiredWarning()) {
+          hudOverlay.triggerExhaustedPulse();
+        }
+      }
+
       if (flightState.flappedThisStep) {
         audio.playFlap(flightState.lastFlapStrength);
+      } else if (
+        latestInput.flapJustPressed &&
+        survivalState.performanceScale < 0.999 &&
+        flightState.flapCooldown > 0
+      ) {
+        audio.playExhaustedFlap();
+        hudOverlay.triggerExhaustedPulse();
       }
 
       if (collisionResult.collided && collisionResult.surface) {
@@ -320,12 +377,11 @@ function bootstrap(): void {
         flightState.previousPosition,
         flightState.position,
         (event) => {
-          const allDone =
-            event.score.ringsCollected >= event.score.totalRings &&
-            event.score.fruitsCollected >= event.score.totalFruits &&
-            event.score.totalRings + event.score.totalFruits > 0;
-          hudOverlay.notifyPickup(event.kind, event.score);
-          audio.playPickup(event.kind, allDone);
+          if (event.kind === 'fruit' || event.kind === 'banana') {
+            survivalSystem.feed(survivalState, event.kind);
+          }
+          hudOverlay.notifyPickup(event.kind);
+          audio.playPickup(event.kind, false);
         },
       );
 
@@ -390,6 +446,7 @@ function bootstrap(): void {
       } else {
         hudOverlay.update(
           collectibles.getScore(),
+          survivalState,
           latestInput.invertY,
           hitboxDebug.isVisible(),
           audio.isMuted(),
@@ -405,6 +462,7 @@ function bootstrap(): void {
   gameLoop.start();
 
   window.addEventListener('beforeunload', () => {
+    window.removeEventListener('keydown', onDebugKeyDown);
     gameLoop.stop();
     audio.dispose();
     inputManager.dispose();

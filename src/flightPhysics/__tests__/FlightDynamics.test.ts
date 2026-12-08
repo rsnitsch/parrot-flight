@@ -151,4 +151,50 @@ describe('FlightDynamics', () => {
       expect(Math.abs(state.position.z)).toBeLessThanOrEqual(config.arenaHalfExtent);
     }
   });
+
+  it('reduces cruise speed and flap lift at performanceScale 0.65 while never stalling', () => {
+    const config = createFlightConfig();
+    const dynamics = new FlightDynamics(config);
+    const scale = 0.65;
+
+    // Compare flap lift at full performance vs 0.65 performance.
+    const fullFlapState = createInitialFlightState({ x: 0, y: 15, z: 0 }, config.cruiseSpeed);
+    dynamics.step(
+      fullFlapState,
+      neutralInput({ flapPressed: true, flapJustPressed: true, flapStrength: 1 }),
+      FIXED_DT,
+      0,
+      1.0,
+    );
+
+    const tiredFlapState = createInitialFlightState(
+      { x: 0, y: 15, z: 0 },
+      config.cruiseSpeed * scale,
+    );
+    dynamics.step(
+      tiredFlapState,
+      neutralInput({ flapPressed: true, flapJustPressed: true, flapStrength: 1 }),
+      FIXED_DT,
+      0,
+      scale,
+    );
+
+    expect(tiredFlapState.verticalBoost).toBeLessThan(fullFlapState.verticalBoost * 0.5);
+    expect(tiredFlapState.speed).toBeLessThan(fullFlapState.speed);
+    expect(tiredFlapState.flapCooldown).toBeCloseTo(config.flapCooldown + 2.0, 5);
+    expect(fullFlapState.flapCooldown).toBeCloseTo(config.flapCooldown, 5);
+
+    // Hold prolonged steep climb at performanceScale = 0.65 and verify no stall.
+    const climbState = createInitialFlightState(
+      { x: 0, y: 15, z: 0 },
+      config.cruiseSpeed * scale,
+    );
+    const minScaledSpeed = config.minSpeed * scale;
+    for (let i = 0; i < 360; i++) {
+      dynamics.step(climbState, neutralInput({ pitch: 1 }), FIXED_DT, 0, scale);
+      expect(climbState.speed).toBeGreaterThanOrEqual(minScaledSpeed);
+      expect(climbState.speed).toBeGreaterThan(0);
+    }
+    expect(climbState.speed).toBeLessThan(config.cruiseSpeed);
+  });
 });

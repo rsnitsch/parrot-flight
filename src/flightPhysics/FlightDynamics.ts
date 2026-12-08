@@ -56,8 +56,19 @@ export class FlightDynamics {
     input: FlightControlInput,
     dt: number,
     groundHeight = 0,
+    performanceScale = 1,
   ): void {
     const cfg = this.config;
+    const scale = clamp(performanceScale, 0.5, 1);
+    const fitnessNorm = clamp((scale - 0.65) / 0.35, 0, 1);
+    const flapScale = lerp(0.35, 1, fitnessNorm);
+    const effectiveMinSpeed = cfg.minSpeed * scale;
+    const effectiveCruiseSpeed = cfg.cruiseSpeed * scale;
+    const effectiveMaxSpeed = cfg.maxSpeed * scale;
+    const effectiveFlapLiftImpulse = cfg.flapLiftImpulse * flapScale;
+    const effectiveFlapSpeedBoost = cfg.flapSpeedBoost * flapScale;
+    const effectiveMaxVerticalBoost = cfg.maxVerticalBoost * flapScale;
+    const effectiveFlapCooldown = cfg.flapCooldown + (1 - fitnessNorm) * 2.0;
 
     // Snapshot previous transform for smooth render interpolation.
     state.previousPosition.x = state.position.x;
@@ -129,13 +140,13 @@ export class FlightDynamics {
         1,
       );
       state.verticalBoost = Math.min(
-        state.verticalBoost + cfg.flapLiftImpulse * strength,
-        cfg.maxVerticalBoost,
+        state.verticalBoost + effectiveFlapLiftImpulse * strength,
+        effectiveMaxVerticalBoost,
       );
-      state.speed = Math.min(state.speed + cfg.flapSpeedBoost * strength, cfg.maxSpeed);
-      state.flapCooldown = cfg.flapCooldown;
+      state.speed = Math.min(state.speed + effectiveFlapSpeedBoost * strength, effectiveMaxSpeed);
+      state.flapCooldown = effectiveFlapCooldown;
       state.flapImpulseTimer = cfg.flapPulseDuration;
-      state.lastFlapStrength = strength;
+      state.lastFlapStrength = strength * lerp(0.55, 1, fitnessNorm);
       state.flappedThisStep = true;
     }
 
@@ -151,15 +162,15 @@ export class FlightDynamics {
 
     const diveCruiseBonus = Math.max(0, -sinPitch) * 4.5;
     const desiredCruise = clamp(
-      cfg.cruiseSpeed + diveCruiseBonus,
-      cfg.minSpeed,
-      cfg.maxSpeed,
+      effectiveCruiseSpeed + diveCruiseBonus,
+      effectiveMinSpeed,
+      effectiveMaxSpeed,
     );
     const speedRelaxAlpha = 1 - Math.exp(-cfg.speedRelaxRate * dt);
     state.speed = clamp(
       lerp(state.speed, desiredCruise, speedRelaxAlpha),
-      cfg.minSpeed,
-      cfg.maxSpeed,
+      effectiveMinSpeed,
+      effectiveMaxSpeed,
     );
 
     // Decay vertical flap/bounce boost smoothly.
@@ -212,6 +223,6 @@ export class FlightDynamics {
     state.isDiving = state.pitch < -0.14;
     state.isGliding =
       state.flapImpulseTimer <= 0 &&
-      (state.isDiving || (state.pitch <= 0.02 && state.speed >= cfg.cruiseSpeed * 0.96));
+      (state.isDiving || (state.pitch <= 0.02 && state.speed >= effectiveCruiseSpeed * 0.96));
   }
 }
