@@ -133,7 +133,7 @@ export class HudOverlay {
               <strong data-role="fitness-pct" style="font-size:11px;font-weight:800;font-variant-numeric:tabular-nums;color:#f7fee7;">100%</strong>
             </div>
             <div style="height:8px;width:100%;border-radius:999px;background:rgba(255,255,255,0.14);overflow:hidden;">
-              <div data-role="fitness-fill" style="height:100%;width:100%;border-radius:999px;background:linear-gradient(90deg, #f97316 0%, #facc15 50%, #4ade80 100%);transition:width 140ms linear;"></div>
+              <div data-role="fitness-fill" style="height:100%;width:100%;border-radius:999px;background-color:hsl(125, 82%, 52%);transition:width 140ms linear, background-color 140ms linear;"></div>
             </div>
           </div>
         </div>
@@ -353,7 +353,9 @@ export class HudOverlay {
     const fitnessPct = Math.round(fitnessNorm * 100);
     if (fitnessPct !== this.lastFitnessPct) {
       this.lastFitnessPct = fitnessPct;
+      const hue = Math.round(fitnessNorm * 125);
       this.fitnessFillEl.style.width = `${fitnessPct}%`;
+      this.fitnessFillEl.style.backgroundColor = `hsl(${hue}, 82%, 52%)`;
       this.fitnessPctEl.textContent = `${fitnessPct}%`;
     }
 
