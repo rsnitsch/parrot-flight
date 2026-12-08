@@ -5,6 +5,8 @@ const MUTE_STORAGE_KEY = 'parrot-flight.muted';
 const MASTER_DEFAULT_VOLUME = 0.72;
 const BOUNCE_COOLDOWN_SEC = 0.26;
 const WATER_SIP_COOLDOWN_SEC = 0.32;
+const TIRED_WARNING_MIN_COOLDOWN_SEC = 5.5;
+const TIRED_WARNING_MAX_COOLDOWN_SEC = 7.5;
 
 /**
  * 100% procedural Web Audio synthesizer for Parrot Flight.
@@ -14,6 +16,7 @@ const WATER_SIP_COOLDOWN_SEC = 0.32;
  * - Cheerful chimes for Golden Rings, Tropical Fruits, and full completion
  * - Soft bounce / water splash / leafy rustle SFX with anti-spam cooldown
  * - Subtle water-sip / droplet cue while skimming low over the river
+ * - Occasional tired "ugh" cue when hunger or thirst is critically low
  * - Speed-modulated flight airflow & subtle jungle ambience with distant bird chirps
  * - Crisp UI navigation ticks for the controller-driven Bird Select menu
  */
@@ -32,6 +35,7 @@ export class AudioSystem {
   private volume = MASTER_DEFAULT_VOLUME;
   private bounceCooldown = 0;
   private waterSipCooldown = 0;
+  private tiredWarningCooldown = 0;
   private nextChirpTimer = 3.2;
   private disposed = false;
 
@@ -123,6 +127,9 @@ export class AudioSystem {
     }
     if (this.waterSipCooldown > 0) {
       this.waterSipCooldown = Math.max(0, this.waterSipCooldown - dt);
+    }
+    if (this.tiredWarningCooldown > 0) {
+      this.tiredWarningCooldown = Math.max(0, this.tiredWarningCooldown - dt);
     }
 
     if (!this.ctx || this.ctx.state !== 'running' || !this.ambienceStarted) {
@@ -404,6 +411,69 @@ export class AudioSystem {
       filter.connect(nGain);
       nGain.connect(master);
       noise.start(now, Math.random() * 1.2, 0.14);
+    }
+  }
+
+  /**
+   * Plays an occasional gentle, tired "ugh" sigh/groan cue when hunger or thirst
+   * is critically low (< 25%), with a relaxed anti-spam cooldown.
+   */
+  public playTiredWarning(): void {
+    if (!this.canPlay() || this.tiredWarningCooldown > 0) {
+      return;
+    }
+    this.tiredWarningCooldown =
+      TIRED_WARNING_MIN_COOLDOWN_SEC +
+      Math.random() * (TIRED_WARNING_MAX_COOLDOWN_SEC - TIRED_WARNING_MIN_COOLDOWN_SEC);
+
+    const ctx = this.ctx!;
+    const master = this.masterGain!;
+    const now = ctx.currentTime;
+
+    // 1. Warm downward vocal-like "ugh" glide through a formant bandpass filter.
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    const startFreq = 250 + Math.random() * 25;
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(startFreq * 0.62, now + 0.28);
+
+    const formant = ctx.createBiquadFilter();
+    formant.type = 'bandpass';
+    formant.Q.value = 2.6;
+    formant.frequency.setValueAtTime(640, now);
+    formant.frequency.exponentialRampToValueAtTime(360, now + 0.28);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0008, now);
+    gain.gain.linearRampToValueAtTime(0.11, now + 0.045);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.3);
+
+    osc.connect(formant);
+    formant.connect(gain);
+    gain.connect(master);
+    osc.start(now);
+    osc.stop(now + 0.32);
+
+    // 2. Soft breathy exhale puff layered underneath.
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.value = 1.4;
+      filter.frequency.setValueAtTime(900, now);
+      filter.frequency.exponentialRampToValueAtTime(420, now + 0.24);
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.0008, now);
+      nGain.gain.linearRampToValueAtTime(0.028, now + 0.04);
+      nGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.25);
+
+      noise.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(master);
+      noise.start(now, Math.random() * 1.2, 0.27);
     }
   }
 

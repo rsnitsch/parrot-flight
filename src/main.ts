@@ -341,6 +341,10 @@ function bootstrap(): void {
         audio.playWaterSip();
       }
 
+      if (survivalState.hunger < 25 || survivalState.thirst < 25) {
+        audio.playTiredWarning();
+      }
+
       if (flightState.flappedThisStep) {
         audio.playFlap(flightState.lastFlapStrength);
       }

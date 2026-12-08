@@ -2,7 +2,10 @@ import type {
   CollectibleKind,
   CollectibleScoreState,
 } from '../entities/CollectiblesManager.ts';
-import type { SurvivalState } from '../flightPhysics/SurvivalSystem.ts';
+import {
+  DEFAULT_SURVIVAL_CONFIG,
+  type SurvivalState,
+} from '../flightPhysics/SurvivalSystem.ts';
 import type { ActiveInputDevice } from '../input/InputTypes.ts';
 
 const HUD_VITALS_STYLE_ID = 'hud-vitals-pulse-style';
@@ -16,7 +19,7 @@ export interface HudOverlayCallbacks {
 
 /**
  * Kid-friendly tropical HUD displaying Golden Ring & Tropical Fruit counters,
- * Hunger & Thirst vitals bars, animated pickup pop notifications, live
+ * Hunger, Thirst & Fitness vitals bars, animated pickup pop notifications, live
  * Sound / Y-axis / Hitbox / Menu badges, and concise controller/keyboard hints.
  * Avoids per-frame DOM writes when idle.
  */
@@ -34,6 +37,8 @@ export class HudOverlay {
   private readonly thirstRowEl: HTMLElement;
   private readonly thirstFillEl: HTMLElement;
   private readonly thirstPctEl: HTMLElement;
+  private readonly fitnessFillEl: HTMLElement;
+  private readonly fitnessPctEl: HTMLElement;
   private readonly invertBadgeBtn: HTMLButtonElement;
   private readonly hitboxBadgeBtn: HTMLButtonElement;
   private readonly muteBadgeBtn: HTMLButtonElement;
@@ -46,6 +51,7 @@ export class HudOverlay {
   private lastBananas = -1;
   private lastHungerPct = -1;
   private lastThirstPct = -1;
+  private lastFitnessPct = -1;
   private lastHungerLow: boolean | null = null;
   private lastThirstLow: boolean | null = null;
   private lastInvertY: boolean | null = null;
@@ -111,6 +117,23 @@ export class HudOverlay {
             </div>
             <div style="height:8px;width:100%;border-radius:999px;background:rgba(255,255,255,0.14);overflow:hidden;">
               <div data-role="thirst-fill" style="height:100%;width:100%;border-radius:999px;background:linear-gradient(90deg, #0ea5e9 0%, #22d3ee 55%, #5eead4 100%);transition:width 140ms linear;"></div>
+            </div>
+          </div>
+        </div>
+
+        <div style="height:1px;background:rgba(255,255,255,0.12);margin:0 4px;"></div>
+
+        <div data-role="fitness-row" style="display:flex;align-items:center;gap:9px;padding:3px 5px;border-radius:10px;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true" style="flex-shrink:0;">
+            <path d="M13.4 2.8 L5.6 13.2 H11.5 L10.2 21.2 L18.4 10.6 H12.4 L13.4 2.8 Z" fill="#a3e635" stroke="#ecfccb" stroke-width="0.8" stroke-linejoin="round"/>
+          </svg>
+          <div style="flex:1;display:flex;flex-direction:column;gap:3px;">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;line-height:1;">
+              <span style="font-size:10px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;color:#d9f99d;">Fitness</span>
+              <strong data-role="fitness-pct" style="font-size:11px;font-weight:800;font-variant-numeric:tabular-nums;color:#f7fee7;">100%</strong>
+            </div>
+            <div style="height:8px;width:100%;border-radius:999px;background:rgba(255,255,255,0.14);overflow:hidden;">
+              <div data-role="fitness-fill" style="height:100%;width:100%;border-radius:999px;background:linear-gradient(90deg, #f97316 0%, #facc15 50%, #4ade80 100%);transition:width 140ms linear;"></div>
             </div>
           </div>
         </div>
@@ -198,6 +221,8 @@ export class HudOverlay {
     this.thirstRowEl = this.query('[data-role="thirst-row"]');
     this.thirstFillEl = this.query('[data-role="thirst-fill"]');
     this.thirstPctEl = this.query('[data-role="thirst-pct"]');
+    this.fitnessFillEl = this.query('[data-role="fitness-fill"]');
+    this.fitnessPctEl = this.query('[data-role="fitness-pct"]');
     this.invertBadgeBtn = this.query<HTMLButtonElement>('[data-role="invert-badge"]');
     this.hitboxBadgeBtn = this.query<HTMLButtonElement>('[data-role="hitbox-badge"]');
     this.muteBadgeBtn = this.query<HTMLButtonElement>('[data-role="mute-badge"]');
@@ -318,6 +343,18 @@ export class HudOverlay {
       this.thirstRowEl.style.borderColor = thirstLow
         ? 'rgba(255, 120, 90, 0.85)'
         : 'transparent';
+    }
+
+    const minScale = DEFAULT_SURVIVAL_CONFIG.minPerformanceScale;
+    const fitnessNorm = Math.max(
+      0,
+      Math.min(1, (survival.performanceScale - minScale) / Math.max(0.001, 1 - minScale)),
+    );
+    const fitnessPct = Math.round(fitnessNorm * 100);
+    if (fitnessPct !== this.lastFitnessPct) {
+      this.lastFitnessPct = fitnessPct;
+      this.fitnessFillEl.style.width = `${fitnessPct}%`;
+      this.fitnessPctEl.textContent = `${fitnessPct}%`;
     }
 
     if (invertY !== this.lastInvertY) {
