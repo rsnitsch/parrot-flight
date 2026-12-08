@@ -110,7 +110,7 @@ function bootstrap(): void {
   };
   let fastDecayDebug = false;
   const onDebugKeyDown = (e: KeyboardEvent): void => {
-    if (e.code === 'F4' && !e.repeat) {
+    if (e.code === 'F2' && !e.repeat) {
       e.preventDefault();
       fastDecayDebug = !fastDecayDebug;
       console.info(`[Debug] Fast hunger/thirst decay (5x): ${fastDecayDebug ? 'ON' : 'OFF'}`);
