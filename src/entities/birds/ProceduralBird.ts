@@ -251,6 +251,16 @@ export class ProceduralBird {
     bodyRoot.add(rumpMesh);
 
     // 2. Neck & Head.
+    const headMat = pal.headColor
+      ? this.trackMat(
+          new THREE.MeshStandardMaterial({
+            color: pal.headColor,
+            roughness: 0.52,
+            metalness: 0.04,
+          }),
+        )
+      : bodyPrimaryMat;
+
     const headGroup = new THREE.Group();
     headGroup.position.set(0, 0.17, species.id === 'cockatoo' ? -0.74 : -0.82);
     bodyRoot.add(headGroup);
@@ -259,7 +269,7 @@ export class ProceduralBird {
     neckGeo.rotateX(Math.PI / 2.4);
     const neckMesh = new THREE.Mesh(
       neckGeo,
-      species.id === 'toucan' ? bodySecondaryMat : bodyPrimaryMat,
+      species.id === 'toucan' ? bodySecondaryMat : headMat,
     );
     neckMesh.position.set(0, -0.07, 0.18);
     neckMesh.castShadow = true;
@@ -267,19 +277,37 @@ export class ProceduralBird {
 
     const headGeo = this.trackGeo(new THREE.SphereGeometry(0.31, 14, 12));
     headGeo.scale(0.92, 0.94, 1.12);
-    const headMesh = new THREE.Mesh(headGeo, bodyPrimaryMat);
+    const headMesh = new THREE.Mesh(headGeo, headMat);
     headMesh.castShadow = true;
     headGroup.add(headMesh);
 
-    // Species-specific head crown / Cockatoo articulated yellow crest.
+    // Species-specific head crown / Cockatoo articulated yellow crest / Spix's Macaw head tuft.
     if (species.id === 'cockatoo') {
       this.buildCockatooCrest(headGroup, pal.crestColor ?? '#facc15');
     } else {
       const crownGeo = this.trackGeo(new THREE.SphereGeometry(0.18, 10, 8));
       crownGeo.scale(0.75, 0.55, 1.35);
-      const crownMesh = new THREE.Mesh(crownGeo, bodySecondaryMat);
+      const crownMesh = new THREE.Mesh(crownGeo, pal.headColor ? headMat : bodySecondaryMat);
       crownMesh.position.set(0, 0.22, 0.04);
       headGroup.add(crownMesh);
+
+      if (species.id === 'spix_macaw') {
+        // Playful 3-feather "Rio" head tuft sweeping up and back from the crown.
+        const tuftSpecs = [
+          { x: -0.04, y: 0.34, z: 0.12, rx: -0.55, rz: 0.16, len: 0.28 },
+          { x: 0.0, y: 0.37, z: 0.16, rx: -0.78, rz: 0.0, len: 0.34 },
+          { x: 0.04, y: 0.33, z: 0.2, rx: -1.02, rz: -0.16, len: 0.25 },
+        ];
+        for (const t of tuftSpecs) {
+          const tuftGeo = this.trackGeo(new THREE.ConeGeometry(0.045, t.len, 6));
+          tuftGeo.scale(0.65, 1, 1.15);
+          const tuft = new THREE.Mesh(tuftGeo, headMat);
+          tuft.position.set(t.x, t.y, t.z);
+          tuft.rotation.set(t.rx, 0, t.rz);
+          tuft.castShadow = true;
+          headGroup.add(tuft);
+        }
+      }
     }
 
     // Facial markings, eye rings, and eyes.
@@ -405,6 +433,31 @@ export class ProceduralBird {
       return;
     }
 
+    if (speciesId === 'spix_macaw') {
+      // Spix's Macaw pale grey bare facial skin patches around the eyes (no yellow rings).
+      const barePatchGeo = this.trackGeo(new THREE.SphereGeometry(0.145, 10, 8));
+      barePatchGeo.scale(0.34, 0.56, 1.08);
+      for (const side of [-1, 1] as const) {
+        const patch = new THREE.Mesh(barePatchGeo, cheekMat);
+        patch.position.set(side * 0.238, 0.04, -0.11);
+        patch.rotation.y = side * 0.24;
+        headGroup.add(patch);
+
+        const iris = new THREE.Mesh(irisGeo, eyeIrisMat);
+        iris.position.set(side * 0.248, 0.06, -0.1);
+        headGroup.add(iris);
+
+        const pupil = new THREE.Mesh(pupilGeo, eyePupilMat);
+        pupil.position.set(side * 0.274, 0.062, -0.115);
+        headGroup.add(pupil);
+
+        const highlight = new THREE.Mesh(highlightGeo, eyeHighlightMat);
+        highlight.position.set(side * 0.296, 0.08, -0.13);
+        headGroup.add(highlight);
+      }
+      return;
+    }
+
     // Scarlet Macaw & Cockatoo facial cheek patches + expressive eyes.
     const cheekGeo = this.trackGeo(new THREE.SphereGeometry(0.16, 10, 8));
     cheekGeo.scale(0.36, 0.72, 1.05);
@@ -436,7 +489,14 @@ export class ProceduralBird {
     beakLowerMat: THREE.Material,
     yellowSkinMat: THREE.Material,
   ): void {
-    const beakScale = speciesId === 'cockatoo' ? 0.84 : speciesId === 'hyacinth_macaw' ? 1.08 : 1.0;
+    const beakScale =
+      speciesId === 'cockatoo'
+        ? 0.84
+        : speciesId === 'hyacinth_macaw'
+          ? 1.08
+          : speciesId === 'spix_macaw'
+            ? 0.94
+            : 1.0;
 
     const upperBeakBaseGeo = this.trackGeo(new THREE.ConeGeometry(0.16 * beakScale, 0.34 * beakScale, 8));
     upperBeakBaseGeo.rotateX(-Math.PI / 2 + 0.18);
@@ -715,7 +775,7 @@ export class ProceduralBird {
       shaftMesh.castShadow = true;
       featherHolder.add(shaftMesh);
 
-      if (speciesId === 'macaw' || speciesId === 'hyacinth_macaw') {
+      if (speciesId === 'macaw' || speciesId === 'hyacinth_macaw' || speciesId === 'spix_macaw') {
         const tipMat =
           speciesId === 'macaw' && (i === 1 || i === 3) ? bandMat : accentMat;
         const tipMesh = new THREE.Mesh(tipGeo, tipMat);

@@ -101,7 +101,7 @@ export class Atmosphere {
     sunDir: THREE.Vector3,
   ): THREE.Mesh {
     const atm = biome.atmosphere;
-    const radius = 760;
+    const radius = 1650;
     const skyGeo = new THREE.SphereGeometry(radius, 32, 20);
     this.geometries.push(skyGeo);
 

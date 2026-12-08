@@ -114,7 +114,7 @@ export class JungleTerrain {
     this.geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     this.geometry.computeBoundingSphere();
 
-    this.detailTexture = createTerrainDetailTexture(72);
+    this.detailTexture = createTerrainDetailTexture(144);
     this.material = new THREE.MeshStandardMaterial({
       vertexColors: true,
       map: this.detailTexture,
@@ -250,7 +250,7 @@ export class JungleTerrain {
 
     // Gentle perimeter ridge framing the outer valley (independent of flight turn-back margin).
     const radialDist = Math.hypot(x, z);
-    const rimFactor = smoothstep(this.halfSize - 115, this.halfSize - 10, radialDist);
+    const rimFactor = smoothstep(this.halfSize - 190, this.halfSize - 15, radialDist);
     landHeight += rimFactor * cfg.rimElevation * (0.62 + 0.38 * ridge);
 
     // Carve the continuous winding river channel and sandy flood plain.

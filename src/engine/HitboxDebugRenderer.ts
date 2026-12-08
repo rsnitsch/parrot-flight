@@ -98,6 +98,7 @@ export class HitboxDebugRenderer {
     this.pickupMesh.frustumCulled = false;
     const ringCol = new THREE.Color('#ffd447');
     const fruitCol = new THREE.Color('#ff4da6');
+    const bananaCol = new THREE.Color('#ffe135');
 
     for (let i = 0; i < collectibles.getItemCount(); i++) {
       if (collectibles.readDebugHitbox(i, this.scratchPickup)) {
@@ -107,7 +108,11 @@ export class HitboxDebugRenderer {
         this.pickupMesh.setMatrixAt(i, this.mat4);
         this.pickupMesh.setColorAt(
           i,
-          this.scratchPickup.kind === 'ring' ? ringCol : fruitCol,
+          this.scratchPickup.kind === 'ring'
+            ? ringCol
+            : this.scratchPickup.kind === 'banana'
+              ? bananaCol
+              : fruitCol,
         );
       } else {
         this.mat4.compose(this.pos.set(0, -200, 0), this.quat, this.zeroScale);

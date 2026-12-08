@@ -4,7 +4,13 @@ import type { BiomeDefinition } from './BiomeDefinition.ts';
 import type { JungleTerrain } from './JungleTerrain.ts';
 import { SeededRandom, SimplexNoise2D } from './SeededNoise.ts';
 
-const SPATIAL_CELL_SIZE = 16;
+const SPATIAL_CELL_SIZE = 24;
+
+export interface FoliageAnchor {
+  x: number;
+  y: number;
+  z: number;
+}
 
 /**
  * Merges multiple non-indexed/indexed BufferGeometries with vertex brightness
@@ -149,6 +155,8 @@ export class InstancedFoliage {
   public readonly spatialGrid: SpatialGrid;
   public readonly treeColliders: TreeCollider[] = [];
   public readonly allColliders: TreeCollider[] = [];
+  public readonly giantTreeAnchors: FoliageAnchor[] = [];
+  public readonly palmCrownAnchors: FoliageAnchor[] = [];
 
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
@@ -161,6 +169,7 @@ export class InstancedFoliage {
 
     this.buildRainforestTrees(biome, terrain, rng, groveNoise);
     this.buildPalmTrees(biome, terrain, rng);
+    this.buildGiantTrees(biome, terrain, rng, groveNoise);
     this.buildBushes(biome, terrain, rng, groveNoise);
     this.buildRocks(biome, terrain, rng);
   }
@@ -532,6 +541,12 @@ export class InstancedFoliage {
       color.set(p.frondColor);
       palmCrownMesh.setColorAt(i, color);
 
+      this.palmCrownAnchors.push({
+        x: tipLocal.x,
+        y: tipLocal.y - 0.5,
+        z: tipLocal.z,
+      });
+
       // Flat umbrella collider centered at exact palm crown heart, leaving outer frond tips forgiving.
       const collider: TreeCollider = {
         x: (p.x + tipLocal.x) * 0.5,
@@ -553,6 +568,273 @@ export class InstancedFoliage {
     this.finalizeInstancedMesh(palmTrunkMesh);
     this.finalizeInstancedMesh(palmCrownMesh);
     this.group.add(palmTrunkMesh, palmCrownMesh);
+  }
+
+  private buildGiantTrees(
+    biome: Readonly<BiomeDefinition>,
+    terrain: JungleTerrain,
+    rng: SeededRandom,
+    groveNoise: SimplexNoise2D,
+  ): void {
+    const fol = biome.foliage;
+    if (fol.giantTreeCount <= 0) {
+      return;
+    }
+
+    const halfBound = biome.terrain.worldSize * 0.5 - 65;
+    const spawn = biome.spawnPosition;
+
+    const placements: Array<{
+      x: number;
+      y: number;
+      z: number;
+      trunkH: number;
+      trunkScaleXZ: number;
+      crownScale: number;
+      rotY: number;
+      trunkColor: string;
+      crownColor: string;
+    }> = [];
+
+    let attempts = 0;
+    const maxAttempts = fol.giantTreeCount * 24;
+
+    while (placements.length < fol.giantTreeCount && attempts < maxAttempts) {
+      attempts++;
+      const x = rng.range(-halfBound, halfBound);
+      const z = rng.range(-halfBound, halfBound);
+
+      // Keep spawn zone and immediate forward flight corridor clear.
+      if (Math.hypot(x - spawn.x, z - (spawn.z - 28)) < 58) {
+        continue;
+      }
+
+      // Keep river channel and sandy beaches clear.
+      if (terrain.getSignedShoreDistance(x, z) < 22) {
+        continue;
+      }
+
+      // Prefer lush highland groves.
+      const density = (groveNoise.fbm2D(x * 0.008, z * 0.008, 2, 2.0, 0.5) + 1) * 0.5;
+      if (rng.next() > 0.35 + density * 0.65) {
+        continue;
+      }
+
+      // Maintain generous spacing between emergent giants so their wide crowns don't intersect.
+      let tooClose = false;
+      for (let i = 0; i < placements.length; i++) {
+        const other = placements[i];
+        if (Math.hypot(x - other.x, z - other.z) < 56) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (tooClose) {
+        continue;
+      }
+
+      const groundY = terrain.sampleHeight(x, z);
+      const trunkH = rng.range(26, 42);
+      const trunkScaleXZ = (trunkH / 32) * rng.range(0.95, 1.18);
+      const crownScale = trunkH * rng.range(0.32, 0.37);
+
+      placements.push({
+        x,
+        y: groundY - 0.8,
+        z,
+        trunkH,
+        trunkScaleXZ,
+        crownScale,
+        rotY: rng.range(0, Math.PI * 2),
+        trunkColor: fol.trunkColors[rng.int(0, fol.trunkColors.length - 1)],
+        crownColor: fol.canopyColors[rng.int(0, fol.canopyColors.length - 1)],
+      });
+    }
+
+    if (placements.length === 0) {
+      return;
+    }
+
+    // 1. Giant Trunk + 5 Buttress Root Fins in 1:1 meter proportions (ref height 34m).
+    const REF_TRUNK_H = 34;
+    const trunkParts: Array<{ geometry: THREE.BufferGeometry; shade: number }> = [];
+
+    const mainTrunk = new THREE.CylinderGeometry(0.92, 1.68, REF_TRUNK_H, 9);
+    mainTrunk.translate(0, REF_TRUNK_H * 0.5, 0);
+    trunkParts.push({ geometry: mainTrunk, shade: 1.0 });
+
+    // 5 wide flared buttress root fins around the base.
+    const buttressCount = 5;
+    for (let b = 0; b < buttressCount; b++) {
+      const yaw = (b / buttressCount) * Math.PI * 2 + 0.15;
+      const fin = new THREE.BoxGeometry(0.62, 5.2, 2.8);
+      fin.rotateX(-0.34);
+      fin.translate(0, 2.1, 1.55);
+      fin.rotateY(yaw);
+      trunkParts.push({ geometry: fin, shade: 0.82 });
+    }
+
+    const giantTrunkGeo = mergePartGeometries(trunkParts);
+    this.geometries.push(giantTrunkGeo);
+
+    // 2. Separate unit-length tapered limb geometry (+Z from 0 to 1) for per-limb variation.
+    const rawLimb = new THREE.CylinderGeometry(0.24, 0.54, 1.0, 7);
+    rawLimb.translate(0, 0.5, 0);
+    rawLimb.rotateX(Math.PI * 0.5);
+    const giantLimbGeo = mergePartGeometries([{ geometry: rawLimb, shade: 0.92 }]);
+    this.geometries.push(giantLimbGeo);
+
+    // 3. Broad Multi-Lobed Canopy (6 flattened icosahedron lobes).
+    const crownParts: Array<{ geometry: THREE.BufferGeometry; shade: number }> = [];
+
+    const centerDome = new THREE.IcosahedronGeometry(1.02, 1);
+    centerDome.scale(1.32, 0.54, 1.28);
+    centerDome.translate(0, 0.22, 0);
+    crownParts.push({ geometry: centerDome, shade: 0.95 });
+
+    const upperCrown = new THREE.IcosahedronGeometry(0.76, 1);
+    upperCrown.scale(1.12, 0.52, 1.08);
+    upperCrown.translate(0.06, 0.56, -0.05);
+    crownParts.push({ geometry: upperCrown, shade: 1.12 });
+
+    const lobeYaws = [0.25, 1.82, 3.4, 4.95];
+    for (let i = 0; i < lobeYaws.length; i++) {
+      const yaw = lobeYaws[i];
+      const lobe = new THREE.IcosahedronGeometry(0.72, 1);
+      lobe.scale(1.12, 0.46, 1.05);
+      const radial = 0.78 + (i % 2) * 0.08;
+      lobe.translate(
+        Math.sin(yaw) * radial,
+        0.12 + (i % 2) * 0.06,
+        Math.cos(yaw) * radial,
+      );
+      crownParts.push({ geometry: lobe, shade: i % 2 === 0 ? 0.88 : 1.02 });
+    }
+
+    const giantCrownGeo = mergePartGeometries(crownParts);
+    this.geometries.push(giantCrownGeo);
+
+    const trunkMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      vertexColors: true,
+      roughness: 0.94,
+      metalness: 0.0,
+    });
+    const crownMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      vertexColors: true,
+      roughness: 0.78,
+      metalness: 0.02,
+      flatShading: true,
+    });
+    this.materials.push(trunkMat, crownMat);
+
+    const LIMBS_PER_TREE = 4;
+    const trunkMesh = new THREE.InstancedMesh(giantTrunkGeo, trunkMat, placements.length);
+    trunkMesh.castShadow = true;
+    trunkMesh.receiveShadow = true;
+
+    const limbMesh = new THREE.InstancedMesh(
+      giantLimbGeo,
+      trunkMat,
+      placements.length * LIMBS_PER_TREE,
+    );
+    limbMesh.castShadow = true;
+    limbMesh.receiveShadow = true;
+
+    const crownMesh = new THREE.InstancedMesh(giantCrownGeo, crownMat, placements.length);
+    crownMesh.castShadow = true;
+    crownMesh.receiveShadow = true;
+
+    const mat4 = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    const scale = new THREE.Vector3();
+    const euler = new THREE.Euler();
+    const color = new THREE.Color();
+
+    let limbInstanceIdx = 0;
+
+    for (let i = 0; i < placements.length; i++) {
+      const p = placements[i];
+      euler.set(0, p.rotY, 0);
+      quat.setFromEuler(euler);
+
+      const scaleY = p.trunkH / REF_TRUNK_H;
+      pos.set(p.x, p.y, p.z);
+      scale.set(p.trunkScaleXZ, scaleY, p.trunkScaleXZ);
+      mat4.compose(pos, quat, scale);
+      trunkMesh.setMatrixAt(i, mat4);
+      color.set(p.trunkColor);
+      trunkMesh.setColorAt(i, color);
+
+      const crownOriginY = p.y + p.trunkH * 0.92;
+      pos.set(p.x, crownOriginY, p.z);
+      scale.set(p.crownScale, p.crownScale, p.crownScale);
+      mat4.compose(pos, quat, scale);
+      crownMesh.setMatrixAt(i, mat4);
+      color.set(p.crownColor);
+      crownMesh.setColorAt(i, color);
+
+      // Compute canopy bottom so limbs stay visibly clear below the foliage without a bare gap.
+      const canopyBottomY = crownOriginY - p.crownScale * 0.24;
+      const minCrownClearance = 1.8;
+      const maxAllowedTipY = canopyBottomY - minCrownClearance;
+
+      // 4 randomized limbs spanning from lower trunk up to below the canopy (26%-74% height) at 5-20 deg.
+      const baseYaw = p.rotY + rng.range(0, Math.PI * 0.5);
+      for (let l = 0; l < LIMBS_PER_TREE; l++) {
+        const worldYaw = baseYaw + l * (Math.PI * 0.5) + rng.range(-0.42, 0.42);
+        const elevationRad = THREE.MathUtils.degToRad(rng.range(5, 20));
+        const limbLen = rng.range(6.8, 10.2) * p.trunkScaleXZ;
+        const limbRise = Math.sin(elevationRad) * limbLen;
+
+        // Spread limbs evenly from lower trunk upward while clamping below canopy clearance.
+        const tierFrac = 0.26 + (l / (LIMBS_PER_TREE - 1)) * 0.48 + rng.range(-0.03, 0.03);
+        const rawStartY = p.y + p.trunkH * tierFrac;
+        const maxStartY = maxAllowedTipY - limbRise;
+        const startY = Math.min(rawStartY, maxStartY);
+        const thickScale = p.trunkScaleXZ * rng.range(0.85, 1.12);
+
+        pos.set(p.x, startY, p.z);
+        euler.set(-elevationRad, worldYaw, 0, 'YXZ');
+        quat.setFromEuler(euler);
+        scale.set(thickScale, thickScale, limbLen);
+        mat4.compose(pos, quat, scale);
+        limbMesh.setMatrixAt(limbInstanceIdx, mat4);
+        color.set(p.trunkColor);
+        limbMesh.setColorAt(limbInstanceIdx, color);
+        limbInstanceIdx++;
+
+        // Expose outer-limb world anchor positions for CollectiblesManager banana placement.
+        const horizReach = Math.cos(elevationRad) * limbLen * 0.82;
+        this.giantTreeAnchors.push({
+          x: p.x + Math.sin(worldYaw) * horizReach,
+          y: startY + limbRise * 0.82,
+          z: p.z + Math.cos(worldYaw) * horizReach,
+        });
+      }
+
+      // Register thick trunk cylinder + wide oblate canopy ellipsoid into SpatialGrid.
+      const collider: TreeCollider = {
+        x: p.x,
+        z: p.z,
+        baseY: p.y + 0.8,
+        trunkHeight: p.trunkH * 0.84,
+        trunkRadius: 1.32 * p.trunkScaleXZ,
+        crownY: crownOriginY + p.crownScale * 0.22,
+        crownRadius: Math.min(14, p.crownScale * 1.05),
+        crownRadiusY: p.crownScale * 0.44,
+      };
+      this.treeColliders.push(collider);
+      this.allColliders.push(collider);
+      this.spatialGrid.insert(collider);
+    }
+
+    this.finalizeInstancedMesh(trunkMesh);
+    this.finalizeInstancedMesh(limbMesh);
+    this.finalizeInstancedMesh(crownMesh);
+    this.group.add(trunkMesh, limbMesh, crownMesh);
   }
 
   private buildBushes(

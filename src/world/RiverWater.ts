@@ -18,7 +18,7 @@ export class RiverWater {
 
   private readonly surfaceTexture: THREE.DataTexture;
   private readonly normalTexture: THREE.DataTexture;
-  private readonly lengthSegments = 128;
+  private readonly lengthSegments = 256;
   private readonly crossSegments = 4;
 
   private elapsed = 0;
@@ -87,8 +87,8 @@ export class RiverWater {
     this.geometry.computeVertexNormals();
     this.geometry.computeBoundingSphere();
 
-    this.surfaceTexture = createWaterSurfaceTexture(1, 20);
-    this.normalTexture = createWaterNormalTexture(3, 30);
+    this.surfaceTexture = createWaterSurfaceTexture(1, 40);
+    this.normalTexture = createWaterNormalTexture(3, 60);
 
     this.material = new THREE.MeshStandardMaterial({
       color: '#34d8cf',

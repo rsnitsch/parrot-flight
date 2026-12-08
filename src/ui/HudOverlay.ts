@@ -22,6 +22,8 @@ export class HudOverlay {
   private readonly ringCountEl: HTMLElement;
   private readonly fruitPillEl: HTMLElement;
   private readonly fruitCountEl: HTMLElement;
+  private readonly bananaPillEl: HTMLElement;
+  private readonly bananaCountEl: HTMLElement;
   private readonly invertBadgeBtn: HTMLButtonElement;
   private readonly hitboxBadgeBtn: HTMLButtonElement;
   private readonly muteBadgeBtn: HTMLButtonElement;
@@ -33,6 +35,8 @@ export class HudOverlay {
   private lastTotalRings = -1;
   private lastFruits = -1;
   private lastTotalFruits = -1;
+  private lastBananas = -1;
+  private lastTotalBananas = -1;
   private lastInvertY: boolean | null = null;
   private lastHitboxes: boolean | null = null;
   private lastMuted: boolean | null = null;
@@ -40,6 +44,7 @@ export class HudOverlay {
 
   private ringPopTimer = 0;
   private fruitPopTimer = 0;
+  private bananaPopTimer = 0;
   private toastTimer = 0;
 
   constructor(container: HTMLElement, callbacks: HudOverlayCallbacks) {
@@ -76,6 +81,18 @@ export class HudOverlay {
             <div style="display:flex;flex-direction:column;line-height:1.1;">
               <span style="font-size:10px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;color:#ffb478;">Fruits</span>
               <strong data-role="fruit-count" style="font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;">0 / 0</strong>
+            </div>
+          </div>
+
+          <div data-role="banana-pill" style="display:flex;align-items:center;gap:9px;padding:8px 14px;border-radius:999px;background:rgba(10,28,36,0.72);backdrop-filter:blur(8px);border:1.5px solid rgba(255,225,53,0.6);box-shadow:0 6px 20px rgba(0,0,0,0.28);color:#fffce6;transition:transform 90ms ease-out, box-shadow 140ms ease-out;">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M17.5 4.2 C19.2 9.4, 15.6 16.5, 6.2 18.6 C5.2 18.8, 4.7 17.8, 5.4 17.1 C10.8 14.8, 14.3 10.6, 15.2 5.1 C15.4 4.1, 17.1 3.4, 17.5 4.2 Z" fill="#ffe135"/>
+              <path d="M16.1 4.4 C16.6 3.2, 17.9 3.0, 18.3 4.0 L17.3 4.8 Z" fill="#4a3219"/>
+              <circle cx="5.4" cy="17.8" r="0.9" fill="#4a3219"/>
+            </svg>
+            <div style="display:flex;flex-direction:column;line-height:1.1;">
+              <span style="font-size:10px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;color:#fef08a;">Bananas</span>
+              <strong data-role="banana-count" style="font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;">0 / 0</strong>
             </div>
           </div>
         </div>
@@ -115,6 +132,8 @@ export class HudOverlay {
     this.ringCountEl = this.query('[data-role="ring-count"]');
     this.fruitPillEl = this.query('[data-role="fruit-pill"]');
     this.fruitCountEl = this.query('[data-role="fruit-count"]');
+    this.bananaPillEl = this.query('[data-role="banana-pill"]');
+    this.bananaCountEl = this.query('[data-role="banana-count"]');
     this.invertBadgeBtn = this.query<HTMLButtonElement>('[data-role="invert-badge"]');
     this.hitboxBadgeBtn = this.query<HTMLButtonElement>('[data-role="hitbox-badge"]');
     this.muteBadgeBtn = this.query<HTMLButtonElement>('[data-role="mute-badge"]');
@@ -147,12 +166,17 @@ export class HudOverlay {
     const allDone =
       score.ringsCollected >= score.totalRings &&
       score.fruitsCollected >= score.totalFruits &&
-      score.totalRings + score.totalFruits > 0;
+      score.bananasCollected >= score.totalBananas &&
+      score.totalRings + score.totalFruits + score.totalBananas > 0;
 
     if (kind === 'ring') {
       this.ringPopTimer = 0.26;
       this.ringPillEl.style.transform = 'scale(1.13)';
       this.ringPillEl.style.boxShadow = '0 0 22px rgba(255, 212, 71, 0.65)';
+    } else if (kind === 'banana') {
+      this.bananaPopTimer = 0.26;
+      this.bananaPillEl.style.transform = 'scale(1.13)';
+      this.bananaPillEl.style.boxShadow = '0 0 22px rgba(255, 225, 53, 0.7)';
     } else {
       this.fruitPopTimer = 0.26;
       this.fruitPillEl.style.transform = 'scale(1.13)';
@@ -168,6 +192,11 @@ export class HudOverlay {
       this.toastEl.textContent = '+1 Golden Ring!';
       this.toastEl.style.borderColor = 'rgba(255, 212, 71, 0.8)';
       this.toastEl.style.color = '#ffe999';
+      this.toastTimer = 1.15;
+    } else if (kind === 'banana') {
+      this.toastEl.textContent = '+1 Jungle Banana!';
+      this.toastEl.style.borderColor = 'rgba(255, 225, 53, 0.85)';
+      this.toastEl.style.color = '#fef08a';
       this.toastTimer = 1.15;
     } else {
       this.toastEl.textContent = '+1 Tropical Fruit!';
@@ -207,6 +236,15 @@ export class HudOverlay {
       this.lastFruits = score.fruitsCollected;
       this.lastTotalFruits = score.totalFruits;
       this.fruitCountEl.textContent = `${score.fruitsCollected} / ${score.totalFruits}`;
+    }
+
+    if (
+      score.bananasCollected !== this.lastBananas ||
+      score.totalBananas !== this.lastTotalBananas
+    ) {
+      this.lastBananas = score.bananasCollected;
+      this.lastTotalBananas = score.totalBananas;
+      this.bananaCountEl.textContent = `${score.bananasCollected} / ${score.totalBananas}`;
     }
 
     if (invertY !== this.lastInvertY) {
@@ -264,6 +302,14 @@ export class HudOverlay {
       if (this.fruitPopTimer <= 0) {
         this.fruitPillEl.style.transform = 'scale(1)';
         this.fruitPillEl.style.boxShadow = '0 6px 20px rgba(0,0,0,0.28)';
+      }
+    }
+
+    if (this.bananaPopTimer > 0) {
+      this.bananaPopTimer -= dt;
+      if (this.bananaPopTimer <= 0) {
+        this.bananaPillEl.style.transform = 'scale(1)';
+        this.bananaPillEl.style.boxShadow = '0 6px 20px rgba(0,0,0,0.28)';
       }
     }
 

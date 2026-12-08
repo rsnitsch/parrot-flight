@@ -62,6 +62,7 @@ export interface BiomeAtmosphereConfig {
 export interface BiomeFoliageConfig {
   rainforestTreeCount: number;
   palmTreeCount: number;
+  giantTreeCount: number;
   bushCount: number;
   rockCount: number;
   trunkColors: string[];
@@ -76,6 +77,7 @@ export interface BiomeCollectiblesConfig {
   riverRingCount: number;
   valleyRingCount: number;
   fruitCount: number;
+  bananaCount: number;
   fruitColors: string[];
 }
 

@@ -1,12 +1,14 @@
 import type { SpeciesFlightModifiers } from '../../flightPhysics/FlightConfig.ts';
 
-export type BirdSpeciesId = 'hyacinth_macaw' | 'macaw' | 'toucan' | 'cockatoo';
+export type BirdSpeciesId = 'hyacinth_macaw' | 'spix_macaw' | 'macaw' | 'toucan' | 'cockatoo';
 
 export interface BirdPalette {
   /** Primary torso and head feather color. */
   bodyPrimary: string;
   /** Subtle chest/belly or bib accent color. */
   bodySecondary: string;
+  /** Optional distinct head, neck, and crown feather color (e.g. Spix's Macaw pale blue-grey head). */
+  headColor?: string;
   /** Inner shoulder/wing covert color. */
   wingInner: string;
   /** Mid-wing covert band color (bright yellow on Scarlet Macaw, soft lemon on Cockatoo). */
@@ -112,6 +114,51 @@ export const HYACINTH_MACAW_CONFIG: Readonly<BirdSpeciesConfig> = {
     flapOuterAmplitude: 0.56,
     outerPhaseLag: 0.58,
     glideDihedralRad: 0.29,
+  },
+};
+
+/**
+ * Spix's Macaw ("Rio"-style sky-blue parrot): bright sky-blue/turquoise plumage,
+ * paler blue-grey head and neck, pale grey bare facial skin, and agile lively flight.
+ */
+export const SPIX_MACAW_CONFIG: Readonly<BirdSpeciesConfig> = {
+  id: 'spix_macaw',
+  displayName: "Spix's Macaw",
+  tagline: 'Agile Sky-Blue Flyer',
+  description:
+    'Vibrant Rio azure-blue plumage with a bright sky-blue head tuft, crisp icy-white eye patches, and long pointed tail. Quick and nimble.',
+  swatches: ['#1ca7ec', '#0d6efd', '#084298'],
+  stats: { speed: 4, agility: 5, glide: 3 },
+  palette: {
+    bodyPrimary: '#0d6efd',
+    bodySecondary: '#2998ff',
+    headColor: '#1ca7ec',
+    wingInner: '#0b5ed7',
+    wingBand: '#1d8cf8',
+    wingPrimary: '#084298',
+    cheekPatch: '#e6f4ff',
+    beakUpper: '#3b3f4a',
+    beakLower: '#23262e',
+    tailPrimary: '#0b5ed7',
+    tailAccent: '#084298',
+    eyeIris: '#b45309',
+    feet: '#27272a',
+  },
+  scale: 0.92,
+  flightModifiers: {
+    speedMultiplier: 1.02,
+    turnMultiplier: 1.24,
+    flapLiftMultiplier: 1.16,
+    glideStabilityMultiplier: 1.02,
+  },
+  wingAnim: {
+    cruiseBeatSpeed: 7.9,
+    cruiseBeatAmplitude: 0.25,
+    flapStrokeSpeed: 17.8,
+    flapShoulderAmplitude: 0.82,
+    flapOuterAmplitude: 0.6,
+    outerPhaseLag: 0.6,
+    glideDihedralRad: 0.26,
   },
 };
 
@@ -256,6 +303,7 @@ export const DEFAULT_BIRD_SPECIES_ID: BirdSpeciesId = 'hyacinth_macaw';
  */
 export const BIRD_SPECIES_LIST: ReadonlyArray<Readonly<BirdSpeciesConfig>> = [
   HYACINTH_MACAW_CONFIG,
+  SPIX_MACAW_CONFIG,
   SCARLET_MACAW_CONFIG,
   TOUCAN_CONFIG,
   COCKATOO_CONFIG,
@@ -263,6 +311,7 @@ export const BIRD_SPECIES_LIST: ReadonlyArray<Readonly<BirdSpeciesConfig>> = [
 
 const SPECIES_REGISTRY: Record<BirdSpeciesId, Readonly<BirdSpeciesConfig>> = {
   hyacinth_macaw: HYACINTH_MACAW_CONFIG,
+  spix_macaw: SPIX_MACAW_CONFIG,
   macaw: SCARLET_MACAW_CONFIG,
   toucan: TOUCAN_CONFIG,
   cockatoo: COCKATOO_CONFIG,

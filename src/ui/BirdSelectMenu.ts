@@ -86,8 +86,8 @@ export class BirdSelectMenu {
         </div>
       </div>
 
-      <div style="width:100%;max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:12px;">
-        <div data-role="species-grid" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;">
+      <div style="width:100%;max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:12px;">
+        <div data-role="species-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:12px;">
           ${cardsHtml}
         </div>
 
@@ -296,7 +296,7 @@ export class BirdSelectMenu {
       <button
         data-species-id="${sp.id}"
         type="button"
-        style="cursor:pointer;text-align:left;display:flex;flex-direction:column;gap:7px;padding:12px 13px;border-radius:16px;border:2px solid rgba(255,255,255,0.16);background:rgba(8,25,33,0.76);backdrop-filter:blur(10px);color:#f0fdf9;transition:transform 120ms ease, border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;"
+        style="cursor:pointer;text-align:left;display:flex;flex-direction:column;gap:7px;padding:10px 11px;border-radius:16px;border:2px solid rgba(255,255,255,0.16);background:rgba(8,25,33,0.76);backdrop-filter:blur(10px);color:#f0fdf9;transition:transform 120ms ease, border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;"
       >
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
           <strong style="font-size:14.5px;font-weight:800;color:#fffdf5;">${sp.displayName}</strong>
