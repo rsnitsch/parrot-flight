@@ -6,13 +6,15 @@ import type { InstancedFoliage } from '../world/InstancedFoliage.ts';
 import type { JungleTerrain } from '../world/JungleTerrain.ts';
 import { SeededRandom } from '../world/SeededNoise.ts';
 
-export type CollectibleKind = 'ring' | 'fruit';
+export type CollectibleKind = 'ring' | 'fruit' | 'banana';
 
 export interface CollectibleScoreState {
   ringsCollected: number;
   totalRings: number;
   fruitsCollected: number;
   totalFruits: number;
+  bananasCollected: number;
+  totalBananas: number;
 }
 
 export interface PickupEvent {
@@ -99,6 +101,7 @@ export class CollectiblesManager {
   private readonly ringMesh: THREE.InstancedMesh;
   private readonly fruitBodyMesh: THREE.InstancedMesh;
   private readonly fruitLeafMesh: THREE.InstancedMesh;
+  private readonly bananaMesh: THREE.InstancedMesh;
   private readonly burstMesh: THREE.InstancedMesh;
   private readonly burstPool: BurstParticle[] = [];
 
@@ -110,6 +113,8 @@ export class CollectiblesManager {
     totalRings: 0,
     fruitsCollected: 0,
     totalFruits: 0,
+    bananasCollected: 0,
+    totalBananas: 0,
   };
 
   private elapsed = 0;
@@ -132,9 +137,11 @@ export class CollectiblesManager {
 
     const ringSpecs = this.generateRingPlacements(biome, terrain, foliage);
     const fruitSpecs = this.generateFruitPlacements(biome, terrain, foliage, rng);
+    const bananaSpecs = this.generateBananaPlacements(biome, terrain, foliage, rng);
 
     this.score.totalRings = ringSpecs.length;
     this.score.totalFruits = fruitSpecs.length;
+    this.score.totalBananas = bananaSpecs.length;
 
     // 1. Radiant golden torus rings (1 InstancedMesh).
     const ringGeo = new THREE.TorusGeometry(2.7, 0.25, 12, 28);
@@ -232,7 +239,51 @@ export class CollectiblesManager {
       this.fruitBodyMesh.instanceColor.needsUpdate = true;
     }
 
-    // 3. Sparkling pickup burst particle pool (1 InstancedMesh).
+    // 3. Curved yellow tropical banana bunches (1 InstancedMesh, vertex-colored).
+    const bananaGeo = this.buildBananaGeometry();
+    this.geometries.push(bananaGeo);
+    const bananaMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      vertexColors: true,
+      emissive: '#3b3000',
+      emissiveIntensity: 0.2,
+      roughness: 0.34,
+      metalness: 0.04,
+      flatShading: true,
+    });
+    this.materials.push(bananaMat);
+
+    this.bananaMesh = new THREE.InstancedMesh(
+      bananaGeo,
+      bananaMat,
+      Math.max(1, bananaSpecs.length),
+    );
+    this.bananaMesh.frustumCulled = false;
+    this.group.add(this.bananaMesh);
+
+    const bananaSparkleColor = new THREE.Color('#ffe135');
+    for (let i = 0; i < bananaSpecs.length; i++) {
+      const b = bananaSpecs[i];
+      this.items.push({
+        kind: 'banana',
+        meshIndex: i,
+        baseX: b.x,
+        baseY: b.y,
+        baseZ: b.z,
+        yaw: b.yaw,
+        phase: i * 0.95,
+        color: bananaSparkleColor.clone(),
+        state: 'active',
+        animTimer: 0,
+      });
+    }
+    if (bananaSpecs.length === 0) {
+      this.mat4.compose(this.pos.set(0, -200, 0), this.quat.identity(), this.zeroScale);
+      this.bananaMesh.setMatrixAt(0, this.mat4);
+      this.bananaMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // 4. Sparkling pickup burst particle pool (1 InstancedMesh).
     const burstGeo = new THREE.OctahedronGeometry(0.28, 0);
     this.geometries.push(burstGeo);
     const burstMat = new THREE.MeshBasicMaterial({
@@ -337,6 +388,8 @@ export class CollectiblesManager {
 
         if (item.kind === 'ring') {
           this.score.ringsCollected += 1;
+        } else if (item.kind === 'banana') {
+          this.score.bananasCollected += 1;
         } else {
           this.score.fruitsCollected += 1;
         }
@@ -383,6 +436,8 @@ export class CollectiblesManager {
           this.mat4.compose(this.pos, this.quat, this.zeroScale);
           if (item.kind === 'ring') {
             this.ringMesh.setMatrixAt(item.meshIndex, this.mat4);
+          } else if (item.kind === 'banana') {
+            this.bananaMesh.setMatrixAt(item.meshIndex, this.mat4);
           } else {
             this.fruitBodyMesh.setMatrixAt(item.meshIndex, this.mat4);
             this.fruitLeafMesh.setMatrixAt(item.meshIndex, this.mat4);
@@ -409,6 +464,14 @@ export class CollectiblesManager {
         this.scale.setScalar(s);
         this.mat4.compose(this.pos, this.quat, this.scale);
         this.ringMesh.setMatrixAt(item.meshIndex, this.mat4);
+      } else if (item.kind === 'banana') {
+        const spinYaw = item.yaw + t * 1.6 + extraSpin;
+        const tilt = Math.sin(t * 2.2 + item.phase) * 0.14;
+        this.euler.set(tilt, spinYaw, 0.12, 'YXZ');
+        this.quat.setFromEuler(this.euler);
+        this.scale.setScalar(s);
+        this.mat4.compose(this.pos, this.quat, this.scale);
+        this.bananaMesh.setMatrixAt(item.meshIndex, this.mat4);
       } else {
         const spinYaw = item.yaw + t * 1.45 + extraSpin;
         const tilt = Math.sin(t * 2.0 + item.phase) * 0.12;
@@ -424,6 +487,7 @@ export class CollectiblesManager {
     this.ringMesh.instanceMatrix.needsUpdate = true;
     this.fruitBodyMesh.instanceMatrix.needsUpdate = true;
     this.fruitLeafMesh.instanceMatrix.needsUpdate = true;
+    this.bananaMesh.instanceMatrix.needsUpdate = true;
 
     this.updateBurstParticles(dt);
   }
@@ -449,7 +513,7 @@ export class CollectiblesManager {
     // Route 1: Scenic Winding River Run starting directly ahead of spawn (facing -Z).
     const riverCount = biome.collectibles.riverRingCount;
     const zStart = biome.spawnPosition.z - 36;
-    const zEnd = -315;
+    const zEnd = -720;
     const riverPoints: Array<{ x: number; y: number; z: number }> = [];
 
     for (let i = 0; i < riverCount; i++) {
@@ -478,8 +542,8 @@ export class CollectiblesManager {
 
     for (let i = 0; i < valleyCount; i++) {
       const angle = (i / valleyCount) * Math.PI * 2 + 0.25;
-      const x = Math.cos(angle) * 185;
-      const z = Math.sin(angle) * 235;
+      const x = Math.cos(angle) * 380;
+      const z = Math.sin(angle) * 480;
       let y = Math.max(terrain.sampleHeight(x, z), waterLevel) + 12.5;
 
       // Lift ring safely above any nearby tree canopy so flight lines stay clear.
@@ -526,7 +590,7 @@ export class CollectiblesManager {
     const trees = foliage.treeColliders;
     const canopyTarget = Math.min(Math.floor(targetCount * 0.62), trees.length);
 
-    const maxFruitRadius = Math.min(315, biome.terrain.playableHalfExtent - 110);
+    const maxFruitRadius = biome.terrain.playableHalfExtent - 110;
 
     // 1. Canopy-top tropical fruits hovering invitingly above sunlit tree crowns.
     let treeAttempts = 0;
@@ -560,7 +624,7 @@ export class CollectiblesManager {
     let bankAttempts = 0;
     while (fruits.length < targetCount && bankAttempts < targetCount * 15) {
       bankAttempts++;
-      const z = rng.range(-295, 275);
+      const z = rng.range(-680, 620);
       const riverX = terrain.getRiverCenterX(z);
       const halfW = terrain.getRiverHalfWidth(z);
       const side = rng.chance(0.5) ? 1 : -1;
@@ -595,6 +659,171 @@ export class CollectiblesManager {
     }
 
     return fruits;
+  }
+
+  private generateBananaPlacements(
+    biome: Readonly<BiomeDefinition>,
+    terrain: JungleTerrain,
+    foliage: InstancedFoliage,
+    rng: SeededRandom,
+  ): Array<{ x: number; y: number; z: number; yaw: number }> {
+    const bananas: Array<{ x: number; y: number; z: number; yaw: number }> = [];
+    const targetCount = biome.collectibles.bananaCount;
+    if (targetCount <= 0) {
+      return bananas;
+    }
+
+    const maxRadius = biome.terrain.playableHalfExtent - 70;
+    const giantTarget = Math.round(targetCount * 0.6);
+
+    // 1. ~60% near giant emergent tree upper limbs.
+    const giantAnchors = foliage.giantTreeAnchors;
+    if (giantAnchors.length > 0) {
+      let attempts = 0;
+      while (bananas.length < giantTarget && attempts < giantTarget * 14) {
+        attempts++;
+        const anchor = giantAnchors[rng.int(0, giantAnchors.length - 1)];
+        const angle = rng.range(0, Math.PI * 2);
+        const offsetDist = rng.range(2.2, 4.2);
+        const x = anchor.x + Math.cos(angle) * offsetDist;
+        const z = anchor.z + Math.sin(angle) * offsetDist;
+        const y = Math.max(terrain.sampleHeight(x, z) + 4.0, anchor.y - rng.range(0.6, 2.0));
+
+        if (Math.hypot(x, z) > maxRadius) {
+          continue;
+        }
+        if (this.isTooCloseToExistingFruit(bananas, x, z, 28)) {
+          continue;
+        }
+
+        bananas.push({ x, y, z, yaw: rng.range(0, Math.PI * 2) });
+      }
+    }
+
+    // 2. ~40% near palm crowns along the sunlit riverbanks.
+    const palmAnchors = foliage.palmCrownAnchors;
+    if (palmAnchors.length > 0) {
+      let attempts = 0;
+      while (bananas.length < targetCount && attempts < targetCount * 18) {
+        attempts++;
+        const anchor = palmAnchors[rng.int(0, palmAnchors.length - 1)];
+        const angle = rng.range(0, Math.PI * 2);
+        const offsetDist = rng.range(2.0, 3.6);
+        const x = anchor.x + Math.cos(angle) * offsetDist;
+        const z = anchor.z + Math.sin(angle) * offsetDist;
+        const y = Math.max(terrain.sampleHeight(x, z) + 3.5, anchor.y + rng.range(-0.4, 1.4));
+
+        if (Math.hypot(x, z) > maxRadius) {
+          continue;
+        }
+        if (this.isTooCloseToExistingFruit(bananas, x, z, 24)) {
+          continue;
+        }
+
+        bananas.push({ x, y, z, yaw: rng.range(0, Math.PI * 2) });
+      }
+    }
+
+    return bananas;
+  }
+
+  /**
+   * Builds a procedural 3-banana curved bunch using TubeGeometry along
+   * QuadraticBezierCurve3 arcs with vertex-colored sunny yellow body (#ffe135)
+   * and dark brown stem/tips (#4a3219).
+   */
+  private buildBananaGeometry(): THREE.BufferGeometry {
+    const yellow = new THREE.Color('#ffe135');
+    const brown = new THREE.Color('#4a3219');
+
+    const parts: THREE.BufferGeometry[] = [];
+    const offsets = [
+      { x: -0.22, yaw: -0.28, tilt: 0.08 },
+      { x: 0.0, yaw: 0.0, tilt: 0.0 },
+      { x: 0.22, yaw: 0.28, tilt: -0.08 },
+    ];
+
+    for (const off of offsets) {
+      const curve = new THREE.QuadraticBezierCurve3(
+        new THREE.Vector3(0, 0.72, 0.14),
+        new THREE.Vector3(0, 0.02, -0.34),
+        new THREE.Vector3(0, -0.68, 0.16),
+      );
+      const tube = new THREE.TubeGeometry(curve, 12, 0.16, 6, false);
+      const nonIdx = tube.toNonIndexed();
+      tube.dispose();
+
+      const posAttr = nonIdx.getAttribute('position') as THREE.BufferAttribute;
+      const colors = new Float32Array(posAttr.count * 3);
+      for (let i = 0; i < posAttr.count; i++) {
+        const y = posAttr.getY(i);
+        // Color top stem and bottom tip dark brown, curved body bright sunny yellow.
+        const isTip = y > 0.56 || y < -0.54;
+        const c = isTip ? brown : yellow;
+        colors[i * 3] = c.r;
+        colors[i * 3 + 1] = c.g;
+        colors[i * 3 + 2] = c.b;
+      }
+      nonIdx.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      nonIdx.rotateZ(off.tilt);
+      nonIdx.rotateY(off.yaw);
+      nonIdx.translate(off.x, 0, 0);
+      nonIdx.computeVertexNormals();
+      parts.push(nonIdx);
+    }
+
+    // Small brown stem crown joining the 3 bananas at the top.
+    const stem = new THREE.CylinderGeometry(0.07, 0.11, 0.26, 6);
+    stem.translate(0, 0.84, 0.14);
+    const stemNonIdx = stem.toNonIndexed();
+    stem.dispose();
+    const stemPos = stemNonIdx.getAttribute('position') as THREE.BufferAttribute;
+    const stemColors = new Float32Array(stemPos.count * 3);
+    for (let i = 0; i < stemPos.count; i++) {
+      stemColors[i * 3] = brown.r;
+      stemColors[i * 3 + 1] = brown.g;
+      stemColors[i * 3 + 2] = brown.b;
+    }
+    stemNonIdx.setAttribute('color', new THREE.BufferAttribute(stemColors, 3));
+    stemNonIdx.computeVertexNormals();
+    parts.push(stemNonIdx);
+
+    let totalVerts = 0;
+    for (const p of parts) {
+      totalVerts += p.getAttribute('position').count;
+    }
+
+    const positions = new Float32Array(totalVerts * 3);
+    const normals = new Float32Array(totalVerts * 3);
+    const colors = new Float32Array(totalVerts * 3);
+    let offset = 0;
+
+    for (const p of parts) {
+      const pos = p.getAttribute('position') as THREE.BufferAttribute;
+      const norm = p.getAttribute('normal') as THREE.BufferAttribute;
+      const col = p.getAttribute('color') as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) {
+        const dst = (offset + i) * 3;
+        positions[dst] = pos.getX(i);
+        positions[dst + 1] = pos.getY(i);
+        positions[dst + 2] = pos.getZ(i);
+        normals[dst] = norm.getX(i);
+        normals[dst + 1] = norm.getY(i);
+        normals[dst + 2] = norm.getZ(i);
+        colors[dst] = col.getX(i);
+        colors[dst + 1] = col.getY(i);
+        colors[dst + 2] = col.getZ(i);
+      }
+      offset += pos.count;
+      p.dispose();
+    }
+
+    const merged = new THREE.BufferGeometry();
+    merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    merged.computeBoundingSphere();
+    return merged;
   }
 
   private isTooCloseToExistingFruit(

@@ -70,9 +70,18 @@ describe('JungleTerrain & World Systems', () => {
     expect(foundFar).toBe(0);
   });
 
-  it('places instanced jungle foliage and collectibles cleanly and counts swept pickups', () => {
+  it('places instanced jungle foliage, giant trees, and collectibles cleanly and counts swept pickups', () => {
+    expect(JUNGLE_BIOME.terrain.worldSize).toBe(1720);
+    expect(JUNGLE_BIOME.terrain.playableHalfExtent).toBe(850);
+
     const foliage = new InstancedFoliage(JUNGLE_BIOME, terrain);
-    expect(foliage.treeColliders.length).toBeGreaterThan(400);
+    expect(foliage.treeColliders.length).toBeGreaterThan(1000);
+    expect(foliage.giantTreeAnchors.length).toBeGreaterThan(0);
+    expect(foliage.palmCrownAnchors.length).toBeGreaterThan(0);
+
+    // Verify giant emergent trees registered tall trunk colliders (>= 20m).
+    const giantColliders = foliage.treeColliders.filter((c) => c.trunkHeight >= 20);
+    expect(giantColliders.length).toBeGreaterThan(0);
 
     const collectibles = new CollectiblesManager(JUNGLE_BIOME, terrain, foliage);
     const initialScore = collectibles.getScore();
@@ -80,6 +89,7 @@ describe('JungleTerrain & World Systems', () => {
       JUNGLE_BIOME.collectibles.riverRingCount + JUNGLE_BIOME.collectibles.valleyRingCount,
     );
     expect(initialScore.totalFruits).toBe(JUNGLE_BIOME.collectibles.fruitCount);
+    expect(initialScore.totalBananas).toBe(JUNGLE_BIOME.collectibles.bananaCount);
 
     // Fly through the very first river ring ahead of spawn.
     const zFirst = JUNGLE_BIOME.spawnPosition.z - 36;
@@ -100,6 +110,28 @@ describe('JungleTerrain & World Systems', () => {
 
     expect(pickedKind).toBe('ring');
     expect(collectibles.getScore().ringsCollected).toBe(1);
+
+    // Find an active banana hitbox and fly through it to verify swept banana pickup.
+    const hitbox = { x: 0, y: 0, z: 0, radius: 0, kind: 'ring' as 'ring' | 'fruit' | 'banana' };
+    let foundBanana = false;
+    for (let i = 0; i < collectibles.getItemCount(); i++) {
+      if (collectibles.readDebugHitbox(i, hitbox) && hitbox.kind === 'banana') {
+        foundBanana = true;
+        break;
+      }
+    }
+    expect(foundBanana).toBe(true);
+
+    let bananaPickedKind: string | null = null;
+    collectibles.checkPickups(
+      { x: hitbox.x, y: hitbox.y, z: hitbox.z + 4 },
+      { x: hitbox.x, y: hitbox.y, z: hitbox.z - 4 },
+      (ev) => {
+        bananaPickedKind = ev.kind;
+      },
+    );
+    expect(bananaPickedKind).toBe('banana');
+    expect(collectibles.getScore().bananasCollected).toBe(1);
 
     collectibles.dispose();
     foliage.dispose();

@@ -51,7 +51,7 @@ function bootstrap(): void {
     62,
     window.innerWidth / Math.max(1, window.innerHeight),
     0.1,
-    980,
+    1900,
   );
 
   const renderer = new Renderer(container, camera);
@@ -82,7 +82,7 @@ function bootstrap(): void {
 
   const baseFlightOverrides: Partial<FlightConfig> = {
     arenaHalfExtent: biome.terrain.playableHalfExtent,
-    maxAltitude: 118,
+    maxAltitude: 145,
     minAltitude: 0.85,
     bounceUpwardBoost: 2.1,
     bounceMinPitchRad: 0.07,
