@@ -423,13 +423,17 @@ export class AudioSystem {
    * Plays an occasional gentle, tired "ugh" sigh/groan cue when hunger or thirst
    * is critically low (< 25%), with a relaxed anti-spam cooldown.
    */
-  public playTiredWarning(): void {
-    if (!this.canPlay() || this.tiredWarningCooldown > 0) {
-      return;
+  public playTiredWarning(): boolean {
+    if (this.tiredWarningCooldown > 0) {
+      return false;
     }
     this.tiredWarningCooldown =
       TIRED_WARNING_MIN_COOLDOWN_SEC +
       Math.random() * (TIRED_WARNING_MAX_COOLDOWN_SEC - TIRED_WARNING_MIN_COOLDOWN_SEC);
+
+    if (!this.canPlay()) {
+      return true;
+    }
 
     const ctx = this.ctx!;
     const master = this.masterGain!;
@@ -480,6 +484,8 @@ export class AudioSystem {
       nGain.connect(master);
       noise.start(now, Math.random() * 1.2, 0.27);
     }
+
+    return true;
   }
 
   /**

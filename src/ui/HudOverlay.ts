@@ -37,6 +37,7 @@ export class HudOverlay {
   private readonly thirstRowEl: HTMLElement;
   private readonly thirstFillEl: HTMLElement;
   private readonly thirstPctEl: HTMLElement;
+  private readonly fitnessTrackEl: HTMLElement;
   private readonly fitnessFillEl: HTMLElement;
   private readonly fitnessPctEl: HTMLElement;
   private readonly invertBadgeBtn: HTMLButtonElement;
@@ -54,6 +55,7 @@ export class HudOverlay {
   private lastHungerPct = -1;
   private lastThirstPct = -1;
   private lastFitnessPct = -1;
+  private lastFitnessZero: boolean | null = null;
   private lastHungerLow: boolean | null = null;
   private lastThirstLow: boolean | null = null;
   private lastInvertY: boolean | null = null;
@@ -75,6 +77,10 @@ export class HudOverlay {
         @keyframes hud-vitals-pulse {
           0%, 100% { transform: scale(1); box-shadow: 0 0 0 rgba(255, 110, 90, 0); }
           50% { transform: scale(1.03); box-shadow: 0 0 14px rgba(255, 110, 90, 0.72); }
+        }
+        @keyframes hud-fitness-empty-blink {
+          0%, 100% { background-color: rgba(255, 255, 255, 0.14); }
+          50% { background-color: rgba(239, 68, 68, 0.88); }
         }
       `;
       document.head.appendChild(style);
@@ -137,7 +143,7 @@ export class HudOverlay {
               <span style="font-size:10px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;color:#d9f99d;">Fitness</span>
               <strong data-role="fitness-pct" style="font-size:11px;font-weight:800;font-variant-numeric:tabular-nums;color:#f7fee7;">100%</strong>
             </div>
-            <div style="height:8px;width:100%;border-radius:999px;background:rgba(255,255,255,0.14);overflow:hidden;">
+            <div data-role="fitness-track" style="height:8px;width:100%;border-radius:999px;background-color:rgba(255,255,255,0.14);overflow:hidden;">
               <div data-role="fitness-fill" style="height:100%;width:100%;border-radius:999px;background-color:hsl(125, 82%, 52%);transition:width 140ms linear, background-color 140ms linear;"></div>
             </div>
           </div>
@@ -226,6 +232,7 @@ export class HudOverlay {
     this.thirstRowEl = this.query('[data-role="thirst-row"]');
     this.thirstFillEl = this.query('[data-role="thirst-fill"]');
     this.thirstPctEl = this.query('[data-role="thirst-pct"]');
+    this.fitnessTrackEl = this.query('[data-role="fitness-track"]');
     this.fitnessFillEl = this.query('[data-role="fitness-fill"]');
     this.fitnessPctEl = this.query('[data-role="fitness-pct"]');
     this.invertBadgeBtn = this.query<HTMLButtonElement>('[data-role="invert-badge"]');
@@ -379,6 +386,14 @@ export class HudOverlay {
       this.fitnessFillEl.style.width = `${fitnessPct}%`;
       this.fitnessFillEl.style.backgroundColor = `hsl(${hue}, 82%, 52%)`;
       this.fitnessPctEl.textContent = `${fitnessPct}%`;
+    }
+
+    const fitnessZero = fitnessPct === 0;
+    if (fitnessZero !== this.lastFitnessZero) {
+      this.lastFitnessZero = fitnessZero;
+      this.fitnessTrackEl.style.animation = fitnessZero
+        ? 'hud-fitness-empty-blink 0.85s ease-in-out infinite'
+        : 'none';
     }
 
     if (invertY !== this.lastInvertY) {

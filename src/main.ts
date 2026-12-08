@@ -353,7 +353,9 @@ function bootstrap(): void {
       }
 
       if (survivalState.hunger < 25 || survivalState.thirst < 25) {
-        audio.playTiredWarning();
+        if (audio.playTiredWarning()) {
+          hudOverlay.triggerExhaustedPulse();
+        }
       }
 
       if (flightState.flappedThisStep) {
