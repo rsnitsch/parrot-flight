@@ -27,6 +27,7 @@ export class AudioSystem {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private frogGlottalWave: PeriodicWave | null = null;
 
   // Continuous ambient bed nodes (created lazily once AudioContext unlocks).
   private windFilter: BiquadFilterNode | null = null;
@@ -85,6 +86,7 @@ export class AudioSystem {
         this.masterGain.gain.value = this.muted ? 0 : this.volume;
         this.masterGain.connect(this.ctx.destination);
         this.noiseBuffer = this.createWhiteNoiseBuffer(this.ctx, 2.0);
+        this.frogGlottalWave = this.createFrogGlottalWave(this.ctx);
         this.startAmbientBeds();
       } catch {
         this.ctx = null;
@@ -700,6 +702,7 @@ export class AudioSystem {
     this.hummingbirdHumHarmonic = null;
     this.hummingbirdHumGain = null;
     this.noiseBuffer = null;
+    this.frogGlottalWave = null;
   }
 
   private canPlay(): boolean {
@@ -839,60 +842,69 @@ export class AudioSystem {
     const master = this.masterGain!;
     const now = ctx.currentTime;
 
-    const croaks = Math.random() > 0.25 ? 2 : 1;
-    const baseFreq = 148 + Math.random() * 24;
-    const peakGain = 0.16 + proximity01 * 0.22;
+    const r = Math.random();
+    const croaks = r > 0.72 ? 3 : r > 0.2 ? 2 : 1;
+    // True amphibian glottal pulse rate (46–57 distinct clicks/sec, not a sung musical pitch).
+    const pulseHz = 46 + Math.random() * 11;
+    const peakGain = 0.28 + proximity01 * 0.36;
 
     for (let i = 0; i < croaks; i++) {
-      const t0 = now + i * 0.34;
-      const dur = 0.21;
+      const t0 = now + i * 0.23;
+      const dur = 0.165;
 
-      // 1. Raspy vocal-cord carrier (sawtooth with slight upward-then-downward croak contour).
-      const carrier = ctx.createOscillator();
-      carrier.type = 'sawtooth';
-      carrier.frequency.setValueAtTime(baseFreq * 0.92, t0);
-      carrier.frequency.linearRampToValueAtTime(baseFreq * 1.18, t0 + 0.065);
-      carrier.frequency.exponentialRampToValueAtTime(baseFreq * 0.84, t0 + dur);
+      // 1. Sharp glottal impulse train ("kr-kr-kr-kr" wooden-guiro / vocal-sac snaps).
+      const glottis = ctx.createOscillator();
+      if (this.frogGlottalWave) {
+        glottis.setPeriodicWave(this.frogGlottalWave);
+      } else {
+        glottis.type = 'sawtooth';
+      }
+      glottis.frequency.setValueAtTime(pulseHz * 0.92, t0);
+      glottis.frequency.linearRampToValueAtTime(pulseHz * 1.14, t0 + 0.045);
+      glottis.frequency.linearRampToValueAtTime(pulseHz * 0.78, t0 + dur);
 
-      // 2. Characteristic 26–32 Hz frog vocal-sac trill (AM modulation for the "krrr-ak" texture).
-      const amGain = ctx.createGain();
-      amGain.gain.value = 0.55;
+      // 2. "kw-AA-k" mouth-opening vowel formants (avoids the ~320 Hz "uuu" pigeon coo region).
+      // F1: rapid jaw/sac opening into open "AA" (~780–840 Hz).
+      const f1 = ctx.createBiquadFilter();
+      f1.type = 'bandpass';
+      f1.Q.value = 2.4;
+      f1.frequency.setValueAtTime(420, t0);
+      f1.frequency.linearRampToValueAtTime(830, t0 + 0.032);
+      f1.frequency.linearRampToValueAtTime(720, t0 + dur * 0.8);
+      f1.frequency.linearRampToValueAtTime(520, t0 + dur);
 
-      const lfo = ctx.createOscillator();
-      lfo.type = 'sine';
-      lfo.frequency.setValueAtTime(28 + Math.random() * 6, t0);
+      // F2: bright nasal "QUAK" resonance (~1750–1920 Hz).
+      const f2 = ctx.createBiquadFilter();
+      f2.type = 'bandpass';
+      f2.Q.value = 2.8;
+      f2.frequency.setValueAtTime(980, t0);
+      f2.frequency.linearRampToValueAtTime(1880, t0 + 0.032);
+      f2.frequency.linearRampToValueAtTime(1640, t0 + dur * 0.8);
+      f2.frequency.linearRampToValueAtTime(1220, t0 + dur);
 
-      const lfoDepth = ctx.createGain();
-      lfoDepth.gain.value = 0.45;
-      lfo.connect(lfoDepth);
-      lfoDepth.connect(amGain.gain);
+      // F3: reedy amphibian buzz edge (~2480 Hz).
+      const f3 = ctx.createBiquadFilter();
+      f3.type = 'bandpass';
+      f3.Q.value = 3.4;
+      f3.frequency.setValueAtTime(2480, t0);
 
-      // 3. Dual nasal frog formants (throat body ~340 Hz + bright nasal "aaak" ~1080 Hz).
-      const lowFormant = ctx.createBiquadFilter();
-      lowFormant.type = 'bandpass';
-      lowFormant.Q.value = 3.2;
-      lowFormant.frequency.setValueAtTime(310, t0);
-      lowFormant.frequency.linearRampToValueAtTime(420, t0 + 0.08);
-      lowFormant.frequency.linearRampToValueAtTime(300, t0 + dur);
-
-      const highFormant = ctx.createBiquadFilter();
-      highFormant.type = 'bandpass';
-      highFormant.Q.value = 3.8;
-      highFormant.frequency.setValueAtTime(880, t0);
-      highFormant.frequency.linearRampToValueAtTime(1240, t0 + 0.08);
-      highFormant.frequency.linearRampToValueAtTime(920, t0 + dur);
+      const f3Gain = ctx.createGain();
+      f3Gain.gain.value = 0.55;
 
       const envGain = ctx.createGain();
       envGain.gain.setValueAtTime(0.001, t0);
-      envGain.gain.linearRampToValueAtTime(peakGain, t0 + 0.022);
-      envGain.gain.setValueAtTime(peakGain * 0.9, t0 + dur * 0.68);
-      envGain.gain.exponentialRampToValueAtTime(0.001, t0 + dur + 0.02);
+      envGain.gain.linearRampToValueAtTime(peakGain, t0 + 0.012);
+      envGain.gain.setValueAtTime(peakGain * 0.92, t0 + dur * 0.72);
+      envGain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
 
-      carrier.connect(amGain);
-      amGain.connect(lowFormant);
-      amGain.connect(highFormant);
-      lowFormant.connect(envGain);
-      highFormant.connect(envGain);
+      glottis.connect(f1);
+      glottis.connect(f2);
+      glottis.connect(f3);
+      f3.connect(f3Gain);
+
+      f1.connect(envGain);
+      f2.connect(envGain);
+      f3Gain.connect(envGain);
 
       if (typeof ctx.createStereoPanner === 'function') {
         const panner = ctx.createStereoPanner();
@@ -903,10 +915,8 @@ export class AudioSystem {
         envGain.connect(master);
       }
 
-      carrier.start(t0);
-      lfo.start(t0);
-      carrier.stop(t0 + dur + 0.03);
-      lfo.stop(t0 + dur + 0.03);
+      glottis.start(t0);
+      glottis.stop(t0 + dur + 0.015);
     }
   }
 
@@ -972,6 +982,18 @@ export class AudioSystem {
 
     osc.start(startTime);
     osc.stop(startTime + duration + 0.02);
+  }
+
+  private createFrogGlottalWave(ctx: AudioContext): PeriodicWave {
+    const harmonics = 36;
+    const real = new Float32Array(harmonics + 1);
+    const imag = new Float32Array(harmonics + 1);
+    real[0] = 0;
+    for (let n = 1; n <= harmonics; n++) {
+      // Phase-aligned cosine harmonics constructive-interfere into a crisp glottal snap per cycle.
+      real[n] = 1 / Math.pow(n, 0.22);
+    }
+    return ctx.createPeriodicWave(real, imag);
   }
 
   private createWhiteNoiseBuffer(ctx: AudioContext, durationSeconds: number): AudioBuffer {
