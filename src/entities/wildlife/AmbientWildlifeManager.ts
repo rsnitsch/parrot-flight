@@ -18,6 +18,12 @@ import {
   type WildlifeWorldQuery,
 } from './WildlifeSimulation.ts';
 
+export interface WildlifeAudioProximity {
+  nearestHummingbirdDist: number;
+  nearestFlockDist: number;
+  nearestFrogDist: number;
+}
+
 /**
  * Renders all ambient wildlife (flock birds, hummingbirds, turtles, capybaras, frogs)
  * using 9 THREE.InstancedMesh draw calls and a strictly allocation-free update loop.
@@ -27,6 +33,11 @@ export class AmbientWildlifeManager {
 
   private readonly sim: WildlifeSimulationState;
   private readonly worldQuery: WildlifeWorldQuery;
+  private readonly audioProximity: WildlifeAudioProximity = {
+    nearestHummingbirdDist: Infinity,
+    nearestFlockDist: Infinity,
+    nearestFrogDist: Infinity,
+  };
 
   private readonly flockBodyMesh: THREE.InstancedMesh;
   private readonly flockLeftWingMesh: THREE.InstancedMesh;
@@ -202,6 +213,59 @@ export class AmbientWildlifeManager {
     const clampedDt = Math.min(Math.max(dt, 0), 0.05);
     stepWildlifeSimulation(this.sim, this.worldQuery, clampedDt, playerPos);
     this.syncTransforms();
+  }
+
+  /**
+   * Computes nearest 3D distances from the listener to hummingbirds, flock birds,
+   * and riverbank frogs without heap allocations.
+   */
+  public sampleAudioProximity(listenerPos: Vec3): Readonly<WildlifeAudioProximity> {
+    let minHumSq = Infinity;
+    for (let i = 0; i < this.sim.hummingbirds.length; i++) {
+      const h = this.sim.hummingbirds[i];
+      const dx = h.x - listenerPos.x;
+      const dy = h.y - listenerPos.y;
+      const dz = h.z - listenerPos.z;
+      const dSq = dx * dx + dy * dy + dz * dz;
+      if (dSq < minHumSq) {
+        minHumSq = dSq;
+      }
+    }
+
+    let minFlockSq = Infinity;
+    for (let i = 0; i < this.sim.flockBirds.length; i++) {
+      const b = this.sim.flockBirds[i];
+      const dx = b.x - listenerPos.x;
+      const dy = b.y - listenerPos.y;
+      const dz = b.z - listenerPos.z;
+      const dSq = dx * dx + dy * dy + dz * dz;
+      if (dSq < minFlockSq) {
+        minFlockSq = dSq;
+      }
+    }
+
+    let minFrogSq = Infinity;
+    for (let i = 0; i < this.sim.groundAnimals.length; i++) {
+      const a = this.sim.groundAnimals[i];
+      if (a.kind !== 'frog') {
+        continue;
+      }
+      const dx = a.x - listenerPos.x;
+      const dy = a.y - listenerPos.y;
+      const dz = a.z - listenerPos.z;
+      const dSq = dx * dx + dy * dy + dz * dz;
+      if (dSq < minFrogSq) {
+        minFrogSq = dSq;
+      }
+    }
+
+    this.audioProximity.nearestHummingbirdDist =
+      minHumSq < Infinity ? Math.sqrt(minHumSq) : Infinity;
+    this.audioProximity.nearestFlockDist =
+      minFlockSq < Infinity ? Math.sqrt(minFlockSq) : Infinity;
+    this.audioProximity.nearestFrogDist =
+      minFrogSq < Infinity ? Math.sqrt(minFrogSq) : Infinity;
+    return this.audioProximity;
   }
 
   public dispose(): void {

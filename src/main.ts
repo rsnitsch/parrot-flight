@@ -317,6 +317,7 @@ function bootstrap(): void {
         wingAnimator.update(flightState, fixedDt);
 
         audio.updateFlightAmbience(0.1, true, fixedDt);
+        audio.updateWildlifeAmbience(null, true, fixedDt);
         return;
       }
 
@@ -438,6 +439,11 @@ function bootstrap(): void {
             )
           : 0;
       audio.updateFlightAmbience(speedNorm, false, fixedDt);
+      audio.updateWildlifeAmbience(
+        wildlife.sampleAudioProximity(flightState.position),
+        false,
+        fixedDt,
+      );
 
       focusPos.set(
         flightState.position.x,

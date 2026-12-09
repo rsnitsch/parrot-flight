@@ -1,4 +1,5 @@
 import type { CollectibleKind } from '../entities/CollectiblesManager.ts';
+import type { WildlifeAudioProximity } from '../entities/wildlife/AmbientWildlifeManager.ts';
 import type { CollisionSurfaceType } from '../flightPhysics/CollisionResolver.ts';
 
 const MUTE_STORAGE_KEY = 'parrot-flight.muted';
@@ -19,6 +20,7 @@ const TIRED_WARNING_MAX_COOLDOWN_SEC = 7.5;
  * - Subtle water-sip / droplet cue while skimming low over the river
  * - Occasional tired "ugh" cue when hunger or thirst is critically low
  * - Speed-modulated flight airflow & subtle jungle ambience with distant bird chirps
+ * - Proximity-reactive wildlife audio (hummingbird wing hum, flock chirps, frog croaks)
  * - Crisp UI navigation ticks for the controller-driven Bird Select menu
  */
 export class AudioSystem {
@@ -30,6 +32,9 @@ export class AudioSystem {
   private windFilter: BiquadFilterNode | null = null;
   private windGain: GainNode | null = null;
   private breezeGain: GainNode | null = null;
+  private hummingbirdHumOsc: OscillatorNode | null = null;
+  private hummingbirdHumHarmonic: OscillatorNode | null = null;
+  private hummingbirdHumGain: GainNode | null = null;
   private ambienceStarted = false;
 
   private muted: boolean;
@@ -38,6 +43,9 @@ export class AudioSystem {
   private waterSipCooldown = 0;
   private tiredWarningCooldown = 0;
   private exhaustedFlapCooldown = 0;
+  private flockCallCooldown = 1.4;
+  private frogCroakCooldown = 1.8;
+  private humModPhase = 0;
   private nextChirpTimer = 3.2;
   private disposed = false;
 
@@ -166,6 +174,63 @@ export class AudioSystem {
         this.nextChirpTimer = 3.8 + Math.random() * 4.8;
         this.playDistantJungleChirp();
       }
+    }
+  }
+
+  /**
+   * Updates proximity-reactive ambient wildlife audio:
+   * - Continuous soft wing-hum when near a hummingbird
+   * - Cheerful flock bird chirps/trills when flying near a flock
+   * - Resonant riverbank frog croaks when near the shore
+   */
+  public updateWildlifeAmbience(
+    proximity: Readonly<WildlifeAudioProximity> | null,
+    isPaused: boolean,
+    dt: number,
+  ): void {
+    if (this.flockCallCooldown > 0) {
+      this.flockCallCooldown = Math.max(0, this.flockCallCooldown - dt);
+    }
+    if (this.frogCroakCooldown > 0) {
+      this.frogCroakCooldown = Math.max(0, this.frogCroakCooldown - dt);
+    }
+
+    if (!this.ctx || this.ctx.state !== 'running' || !this.ambienceStarted) {
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+
+    // 1. Continuous hummingbird wing-hum bed (smooth quadratic proximity falloff within 18m).
+    if (this.hummingbirdHumGain && this.hummingbirdHumOsc && this.hummingbirdHumHarmonic) {
+      let targetHumGain = 0;
+      if (!isPaused && !this.muted && proximity && proximity.nearestHummingbirdDist < 18) {
+        const t = 1 - proximity.nearestHummingbirdDist / 18;
+        targetHumGain = t * t * 0.12;
+        this.humModPhase += dt * 7.5;
+        const baseFreq = 62 + Math.sin(this.humModPhase) * 5.5;
+        this.hummingbirdHumOsc.frequency.setTargetAtTime(baseFreq, now, 0.05);
+        this.hummingbirdHumHarmonic.frequency.setTargetAtTime(baseFreq * 2.02, now, 0.05);
+      }
+      this.hummingbirdHumGain.gain.setTargetAtTime(targetHumGain, now, 0.08);
+    }
+
+    if (isPaused || this.muted || !proximity) {
+      return;
+    }
+
+    // 2. Flock bird chirps / tropical calls when within 68m of a flock.
+    if (proximity.nearestFlockDist < 68 && this.flockCallCooldown <= 0) {
+      const prox01 = Math.max(0.18, 1 - proximity.nearestFlockDist / 68);
+      this.flockCallCooldown = 1.6 + Math.random() * 2.1;
+      this.playFlockCall(prox01);
+    }
+
+    // 3. Riverbank frog croaks when within 32m of a frog.
+    if (proximity.nearestFrogDist < 32 && this.frogCroakCooldown <= 0) {
+      const prox01 = Math.max(0.2, 1 - proximity.nearestFrogDist / 32);
+      this.frogCroakCooldown = 2.0 + Math.random() * 2.8;
+      this.playFrogCroak(prox01);
     }
   }
 
@@ -631,6 +696,9 @@ export class AudioSystem {
     this.windFilter = null;
     this.windGain = null;
     this.breezeGain = null;
+    this.hummingbirdHumOsc = null;
+    this.hummingbirdHumHarmonic = null;
+    this.hummingbirdHumGain = null;
     this.noiseBuffer = null;
   }
 
@@ -686,10 +754,129 @@ export class AudioSystem {
     breezeGain.connect(this.masterGain);
     breezeSrc.start(0, 0.7);
 
+    // 3. Continuous proximity-gated hummingbird wing-hum bed (~62 Hz + soft 2nd harmonic).
+    const humOsc = this.ctx.createOscillator();
+    humOsc.type = 'triangle';
+    humOsc.frequency.value = 62;
+
+    const humHarmonic = this.ctx.createOscillator();
+    humHarmonic.type = 'sine';
+    humHarmonic.frequency.value = 125;
+
+    const humHarmonicGain = this.ctx.createGain();
+    humHarmonicGain.gain.value = 0.42;
+
+    const humFilter = this.ctx.createBiquadFilter();
+    humFilter.type = 'lowpass';
+    humFilter.frequency.value = 280;
+
+    const humGain = this.ctx.createGain();
+    humGain.gain.value = 0;
+
+    humOsc.connect(humFilter);
+    humHarmonic.connect(humHarmonicGain);
+    humHarmonicGain.connect(humFilter);
+    humFilter.connect(humGain);
+    humGain.connect(this.masterGain);
+    humOsc.start();
+    humHarmonic.start();
+
     this.windFilter = windFilter;
     this.windGain = windGain;
     this.breezeGain = breezeGain;
+    this.hummingbirdHumOsc = humOsc;
+    this.hummingbirdHumHarmonic = humHarmonic;
+    this.hummingbirdHumGain = humGain;
     this.ambienceStarted = true;
+  }
+
+  private playFlockCall(proximity01: number): void {
+    if (!this.canPlay()) {
+      return;
+    }
+    const ctx = this.ctx!;
+    const master = this.masterGain!;
+    const now = ctx.currentTime;
+
+    const baseFreq = 1950 + Math.random() * 950;
+    const notes = Math.random() > 0.4 ? 3 : 2;
+    const peakGain = (0.028 + proximity01 * 0.055);
+
+    for (let i = 0; i < notes; i++) {
+      const t0 = now + i * (0.085 + Math.random() * 0.025);
+      const osc = ctx.createOscillator();
+      osc.type = i % 2 === 0 ? 'sine' : 'triangle';
+      const fStart = baseFreq * (1 + i * 0.14);
+      const fEnd = i % 2 === 0 ? fStart * 1.24 : fStart * 0.86;
+      osc.frequency.setValueAtTime(fStart, t0);
+      osc.frequency.exponentialRampToValueAtTime(fEnd, t0 + 0.068);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0006, t0);
+      gain.gain.linearRampToValueAtTime(peakGain, t0 + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0006, t0 + 0.085);
+
+      osc.connect(gain);
+      if (typeof ctx.createStereoPanner === 'function') {
+        const panner = ctx.createStereoPanner();
+        panner.pan.value = (Math.random() - 0.5) * 1.2;
+        gain.connect(panner);
+        panner.connect(master);
+      } else {
+        gain.connect(master);
+      }
+
+      osc.start(t0);
+      osc.stop(t0 + 0.095);
+    }
+  }
+
+  private playFrogCroak(proximity01: number): void {
+    if (!this.canPlay()) {
+      return;
+    }
+    const ctx = this.ctx!;
+    const master = this.masterGain!;
+    const now = ctx.currentTime;
+
+    const croaks = Math.random() > 0.35 ? 2 : 1;
+    const baseFreq = 105 + Math.random() * 28;
+    const peakGain = 0.045 + proximity01 * 0.09;
+
+    for (let i = 0; i < croaks; i++) {
+      const t0 = now + i * 0.22;
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(baseFreq, t0);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.48, t0 + 0.075);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.08, t0 + 0.15);
+
+      const formant = ctx.createBiquadFilter();
+      formant.type = 'bandpass';
+      formant.Q.value = 4.2;
+      formant.frequency.setValueAtTime(480, t0);
+      formant.frequency.exponentialRampToValueAtTime(820, t0 + 0.08);
+      formant.frequency.exponentialRampToValueAtTime(540, t0 + 0.16);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0008, t0);
+      gain.gain.linearRampToValueAtTime(peakGain, t0 + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.17);
+
+      osc.connect(formant);
+      formant.connect(gain);
+      if (typeof ctx.createStereoPanner === 'function') {
+        const panner = ctx.createStereoPanner();
+        panner.pan.value = (Math.random() - 0.5) * 0.9;
+        gain.connect(panner);
+        panner.connect(master);
+      } else {
+        gain.connect(master);
+      }
+
+      osc.start(t0);
+      osc.stop(t0 + 0.19);
+    }
   }
 
   private playDistantJungleChirp(): void {
