@@ -226,7 +226,9 @@ export class InstancedFoliage {
   public readonly treeColliders: TreeCollider[] = [];
   public readonly allColliders: TreeCollider[] = [];
   public readonly giantTreeAnchors: FoliageAnchor[] = [];
+  public readonly giantTreeCanopyAnchors: FoliageAnchor[] = [];
   public readonly palmCrownAnchors: FoliageAnchor[] = [];
+  public readonly floweringBushAnchors: FoliageAnchor[] = [];
   public readonly perchSpots: PerchSpot[] = [];
 
   private readonly perchGrid: PerchSpatialGrid;
@@ -903,6 +905,12 @@ export class InstancedFoliage {
       color.set(p.crownColor);
       crownMesh.setColorAt(i, color);
 
+      this.giantTreeCanopyAnchors.push({
+        x: p.x,
+        y: crownOriginY + p.crownScale * 0.45,
+        z: p.z,
+      });
+
       // Compute canopy bottom so limbs stay visibly clear below the foliage without a bare gap.
       const canopyBottomY = crownOriginY - p.crownScale * 0.24;
       const minCrownClearance = 1.8;
@@ -1059,6 +1067,21 @@ export class InstancedFoliage {
     const euler = new THREE.Euler();
     const color = new THREE.Color();
 
+    const flowerColors =
+      biome.wildlife?.flowerColors && biome.wildlife.flowerColors.length > 0
+        ? biome.wildlife.flowerColors
+        : ['#ec4899', '#fb7185', '#facc15', '#ff6b6b'];
+    const spawn = biome.spawnPosition;
+    const targetFlowerCount = Math.min(220, placements.length);
+    const flowerPlacements: Array<{
+      x: number;
+      y: number;
+      z: number;
+      s: number;
+      rotY: number;
+      color: string;
+    }> = [];
+
     for (let i = 0; i < placements.length; i++) {
       const p = placements[i];
       pos.set(p.x, p.y, p.z);
@@ -1069,10 +1092,90 @@ export class InstancedFoliage {
       bushMesh.setMatrixAt(i, mat4);
       color.set(p.color);
       bushMesh.setColorAt(i, color);
+
+      if (flowerPlacements.length < targetFlowerCount) {
+        const distFromSpawn = Math.hypot(p.x - spawn.x, p.z - spawn.z);
+        const shoreDist = terrain.getSignedShoreDistance(p.x, p.z);
+        const nearValley = distFromSpawn <= 420;
+        const nearShore = shoreDist <= 42;
+        const pickChance = nearValley ? (nearShore ? 0.34 : 0.22) : 0.06;
+        if (rng.chance(pickChance)) {
+          flowerPlacements.push({
+            x: p.x,
+            y: p.y + p.s * 0.85,
+            z: p.z,
+            s: p.s * rng.range(0.32, 0.44),
+            rotY: rng.range(0, Math.PI * 2),
+            color: flowerColors[rng.int(0, flowerColors.length - 1)],
+          });
+        }
+      }
     }
 
     this.finalizeInstancedMesh(bushMesh);
     this.group.add(bushMesh);
+
+    if (flowerPlacements.length > 0) {
+      // Single merged tropical blossom cluster: 4 angled petal-star cups around a bright center.
+      const blossomParts: Array<{ geometry: THREE.BufferGeometry; shade: number }> = [];
+      const centerBud = new THREE.OctahedronGeometry(0.18, 0);
+      centerBud.scale(1.1, 0.65, 1.1);
+      centerBud.translate(0, 0.06, 0);
+      blossomParts.push({ geometry: centerBud, shade: 1.25 });
+
+      const cupOffsets = [
+        { x: 0.0, y: 0.08, z: 0.0, tiltX: 0.0, tiltZ: 0.0, scale: 1.0 },
+        { x: 0.36, y: -0.04, z: 0.14, tiltX: 0.25, tiltZ: -0.35, scale: 0.85 },
+        { x: -0.32, y: -0.05, z: 0.22, tiltX: 0.28, tiltZ: 0.32, scale: 0.82 },
+        { x: -0.04, y: -0.03, z: -0.35, tiltX: -0.32, tiltZ: 0.1, scale: 0.88 },
+      ];
+
+      for (let c = 0; c < cupOffsets.length; c++) {
+        const cup = cupOffsets[c];
+        const cupGeo = new THREE.ConeGeometry(0.28 * cup.scale, 0.18 * cup.scale, 5);
+        cupGeo.rotateX(Math.PI + cup.tiltX);
+        cupGeo.rotateZ(cup.tiltZ);
+        cupGeo.translate(cup.x, cup.y, cup.z);
+        blossomParts.push({ geometry: cupGeo, shade: c === 0 ? 1.05 : 0.94 });
+      }
+
+      const blossomGeo = mergePartGeometries(blossomParts);
+      this.geometries.push(blossomGeo);
+
+      const blossomMat = new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        vertexColors: true,
+        roughness: 0.62,
+        metalness: 0.02,
+        flatShading: true,
+      });
+      this.materials.push(blossomMat);
+
+      const blossomMesh = new THREE.InstancedMesh(blossomGeo, blossomMat, flowerPlacements.length);
+      blossomMesh.castShadow = false;
+      blossomMesh.receiveShadow = true;
+
+      for (let i = 0; i < flowerPlacements.length; i++) {
+        const fp = flowerPlacements[i];
+        pos.set(fp.x, fp.y, fp.z);
+        euler.set(0, fp.rotY, 0);
+        quat.setFromEuler(euler);
+        scale.set(fp.s, fp.s, fp.s);
+        mat4.compose(pos, quat, scale);
+        blossomMesh.setMatrixAt(i, mat4);
+        color.set(fp.color);
+        blossomMesh.setColorAt(i, color);
+
+        this.floweringBushAnchors.push({
+          x: fp.x,
+          y: fp.y,
+          z: fp.z,
+        });
+      }
+
+      this.finalizeInstancedMesh(blossomMesh);
+      this.group.add(blossomMesh);
+    }
   }
 
   private buildRocks(

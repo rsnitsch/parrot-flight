@@ -81,6 +81,18 @@ export interface BiomeCollectiblesConfig {
   fruitColors: string[];
 }
 
+export interface BiomeWildlifeConfig {
+  flockCount: number;
+  birdsPerFlock: number;
+  hummingbirdCount: number;
+  riverTurtleCount: number;
+  capybaraCount: number;
+  frogCount: number;
+  flockColors: string[];
+  hummingbirdColors: string[];
+  flowerColors: string[];
+}
+
 export interface BiomeDefinition {
   id: string;
   name: string;
@@ -96,6 +108,7 @@ export interface BiomeDefinition {
   atmosphere: BiomeAtmosphereConfig;
   foliage: BiomeFoliageConfig;
   collectibles: BiomeCollectiblesConfig;
+  wildlife?: BiomeWildlifeConfig;
 }
 
 /**

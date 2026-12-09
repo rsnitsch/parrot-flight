@@ -12,6 +12,7 @@ import {
 } from './entities/birds/BirdSpecies.ts';
 import { ProceduralBird } from './entities/birds/ProceduralBird.ts';
 import { WingAnimator } from './entities/birds/WingAnimator.ts';
+import { AmbientWildlifeManager } from './entities/wildlife/AmbientWildlifeManager.ts';
 import { CollisionResolver } from './flightPhysics/CollisionResolver.ts';
 import { createFlightConfig, type FlightConfig } from './flightPhysics/FlightConfig.ts';
 import { FlightDynamics } from './flightPhysics/FlightDynamics.ts';
@@ -76,6 +77,9 @@ function bootstrap(): void {
 
   const collectibles = new CollectiblesManager(biome, terrain, foliage);
   scene.add(collectibles.group);
+
+  const wildlife = new AmbientWildlifeManager(biome, terrain, foliage);
+  scene.add(wildlife.group);
 
   // Allocation-free locomotion & collision query adapter bridging world modules to pure flightPhysics.
   const worldCollision: WorldLocomotionQuery = {
@@ -468,6 +472,7 @@ function bootstrap(): void {
 
       riverWater.update(frameDt);
       collectibles.updateVisuals(frameDt);
+      wildlife.update(frameDt, flightState.position);
       hitboxDebug.update(flightState, collectibles, menuOpen ? 1 : alpha, frameDt);
 
       renderer.render(scene);
@@ -508,6 +513,7 @@ function bootstrap(): void {
     debugOverlay.dispose();
     bird.dispose();
     hitboxDebug.dispose();
+    wildlife.dispose();
     collectibles.dispose();
     foliage.dispose();
     riverWater.dispose();
