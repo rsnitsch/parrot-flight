@@ -28,6 +28,7 @@ export interface RawGamepadSnapshot {
   rightRawY: number;
   buttonA: boolean;
   buttonB: boolean;
+  triggerLT: number;
   triggerRT: number;
   buttonX: boolean;
   buttonY: boolean;
@@ -47,6 +48,7 @@ export interface RawKeyboardSnapshot {
   rightX: number;
   rightY: number;
   flapHeld: boolean;
+  landHeld: boolean;
   invertYHeld: boolean;
   debugToggleHeld: boolean;
   hitboxToggleHeld: boolean;
@@ -63,6 +65,8 @@ export interface InputDebugData {
   rightRaw: { x: number; y: number };
   rightFiltered: StickVector;
   buttonA: boolean;
+  buttonB: boolean;
+  triggerLT: number;
   triggerRT: number;
   spaceKey: boolean;
   gamepadConnected: boolean;
@@ -75,6 +79,8 @@ export interface FlightInputState {
   steer: number;
   /** Vertical pitch input: +1 (climb) to -1 (dive), after applying invertY. */
   pitch: number;
+  /** Un-inverted vertical left-stick axis: +1 (up/W/ArrowUp) to -1 (down/S/ArrowDown) for ground walking. */
+  moveForward: number;
   /** Right stick / camera orbit horizontal input: -1 (left) to +1 (right). */
   cameraOrbitX: number;
   /** Right stick / camera orbit vertical input: -1 (up) to +1 (down). */
@@ -85,6 +91,10 @@ export interface FlightInputState {
   flapJustPressed: boolean;
   /** Flap intensity in [0, 1] (1.0 for digital A/Space, analog strength for RT). */
   flapStrength: number;
+  /** True while any land control (Xbox B, LT >= threshold, C, or Shift) is held. */
+  landPressed: boolean;
+  /** True only on the frame a land control transitions from released to pressed. */
+  landJustPressed: boolean;
   /** True on the frame Y-axis inversion was toggled. */
   toggleInvertYJustPressed: boolean;
   /** True on the frame debug overlay visibility was toggled. */

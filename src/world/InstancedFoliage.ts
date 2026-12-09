@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { TreeCollider } from '../flightPhysics/CollisionResolver.ts';
+import type { PerchSpot } from '../flightPhysics/FlightState.ts';
 import type { BiomeDefinition } from './BiomeDefinition.ts';
 import type { JungleTerrain } from './JungleTerrain.ts';
 import { SeededRandom, SimplexNoise2D } from './SeededNoise.ts';
@@ -146,6 +147,75 @@ export class SpatialGrid {
 }
 
 /**
+ * Uniform 2D spatial hash grid for O(1) allocation-free 9-neighbor perch queries.
+ */
+export class PerchSpatialGrid {
+  private readonly halfSize: number;
+  private readonly cellSize: number;
+  private readonly cols: number;
+  private readonly cells: PerchSpot[][];
+
+  constructor(worldSize: number, cellSize = SPATIAL_CELL_SIZE) {
+    this.halfSize = worldSize * 0.5;
+    this.cellSize = cellSize;
+    this.cols = Math.max(1, Math.ceil(worldSize / cellSize));
+    this.cells = Array.from({ length: this.cols * this.cols }, () => []);
+  }
+
+  public insert(spot: PerchSpot): void {
+    const cx = this.toCellIndex(spot.x);
+    const cz = this.toCellIndex(spot.z);
+    this.cells[cz * this.cols + cx].push(spot);
+  }
+
+  /**
+   * Checks strictly the 9 neighboring cells around (x, z) and writes matching
+   * perch spots into `out` without heap allocations.
+   */
+  public query9Cells(
+    x: number,
+    z: number,
+    radius: number,
+    out: PerchSpot[],
+  ): number {
+    const centerCx = this.toCellIndex(x);
+    const centerCz = this.toCellIndex(z);
+    let count = 0;
+
+    for (let dz = -1; dz <= 1; dz++) {
+      const cz = centerCz + dz;
+      if (cz < 0 || cz >= this.cols) {
+        continue;
+      }
+      const rowOffset = cz * this.cols;
+      for (let dx = -1; dx <= 1; dx++) {
+        const cx = centerCx + dx;
+        if (cx < 0 || cx >= this.cols) {
+          continue;
+        }
+        const bucket = this.cells[rowOffset + cx];
+        for (let i = 0; i < bucket.length; i++) {
+          const item = bucket[i];
+          const maxR = Math.max(item.radius, radius);
+          const ddx = x - item.x;
+          const ddz = z - item.z;
+          if (ddx * ddx + ddz * ddz <= maxR * maxR) {
+            out[count++] = item;
+          }
+        }
+      }
+    }
+
+    return count;
+  }
+
+  private toCellIndex(coord: number): number {
+    const idx = Math.floor((coord + this.halfSize) / this.cellSize);
+    return Math.min(this.cols - 1, Math.max(0, idx));
+  }
+}
+
+/**
  * Generates dense jungle flora (rainforest trees, curved coconut palms, bushes,
  * and riverside boulders) exclusively using THREE.InstancedMesh (6 draw calls total)
  * and registers trunks, crowns, and large rocks into a 16m SpatialGrid.
@@ -157,12 +227,16 @@ export class InstancedFoliage {
   public readonly allColliders: TreeCollider[] = [];
   public readonly giantTreeAnchors: FoliageAnchor[] = [];
   public readonly palmCrownAnchors: FoliageAnchor[] = [];
+  public readonly perchSpots: PerchSpot[] = [];
 
+  private readonly perchGrid: PerchSpatialGrid;
+  private nextPerchId = 1;
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
 
   constructor(biome: Readonly<BiomeDefinition>, terrain: JungleTerrain) {
     this.spatialGrid = new SpatialGrid(biome.terrain.worldSize, SPATIAL_CELL_SIZE);
+    this.perchGrid = new PerchSpatialGrid(biome.terrain.worldSize, SPATIAL_CELL_SIZE);
 
     const rng = new SeededRandom(biome.seed + 505);
     const groveNoise = new SimplexNoise2D(biome.seed + 606);
@@ -184,6 +258,27 @@ export class InstancedFoliage {
     out: TreeCollider[],
   ): number {
     return this.spatialGrid.query9Cells(x, z, radius, out);
+  }
+
+  /**
+   * Allocation-free 9-cell perch lookup used by LocomotionController.
+   */
+  public queryPerches(
+    x: number,
+    z: number,
+    radius: number,
+    out: PerchSpot[],
+  ): number {
+    return this.perchGrid.query9Cells(x, z, radius, out);
+  }
+
+  private registerPerchSpot(spot: Omit<PerchSpot, 'id'>): void {
+    const entry: PerchSpot = {
+      id: this.nextPerchId++,
+      ...spot,
+    };
+    this.perchSpots.push(entry);
+    this.perchGrid.insert(entry);
   }
 
   public dispose(): void {
@@ -276,14 +371,34 @@ export class InstancedFoliage {
       this.spatialGrid.insert(collider);
     }
 
-    // Trunk geometry: tapered cylinder + flared root base (unit height 1).
+    // Trunk geometry: tapered cylinder + flared root base + 2 visible tapered upper limbs (unit height 1).
     const mainTrunk = new THREE.CylinderGeometry(0.46, 0.72, 1.0, 7);
     mainTrunk.translate(0, 0.5, 0);
     const rootButtress = new THREE.CylinderGeometry(0.62, 1.08, 0.24, 6);
     rootButtress.translate(0, 0.12, 0);
+
+    // Primary upper perch limb extending along +X around y = 0.68, angled slightly upward (~10 deg).
+    const primaryLimbLen = 2.6;
+    const primaryLimb = new THREE.CylinderGeometry(0.1, 0.18, primaryLimbLen, 6);
+    primaryLimb.rotateZ(-Math.PI * 0.5);
+    primaryLimb.scale(1, 0.11, 1);
+    primaryLimb.rotateZ(0.018);
+    primaryLimb.translate(0.35 + primaryLimbLen * 0.5, 0.68, 0);
+
+    // Secondary counter-limb angled away around y = 0.64.
+    const secondaryLimbLen = 2.0;
+    const secondaryLimb = new THREE.CylinderGeometry(0.08, 0.15, secondaryLimbLen, 6);
+    secondaryLimb.rotateZ(-Math.PI * 0.5);
+    secondaryLimb.scale(1, 0.11, 1);
+    secondaryLimb.rotateZ(0.016);
+    secondaryLimb.translate(0.3 + secondaryLimbLen * 0.5, 0.64, 0);
+    secondaryLimb.rotateY(2.35);
+
     const trunkGeo = mergePartGeometries([
       { geometry: mainTrunk, shade: 1.0 },
       { geometry: rootButtress, shade: 0.84 },
+      { geometry: primaryLimb, shade: 0.92 },
+      { geometry: secondaryLimb, shade: 0.88 },
     ]);
     this.geometries.push(trunkGeo);
 
@@ -361,6 +476,18 @@ export class InstancedFoliage {
       crownMesh.setMatrixAt(i, mat4);
       color.set(p.crownColor);
       crownMesh.setColorAt(i, color);
+
+      // Register world-space perch point on the outer span of the primary upper limb.
+      const limbLocalX = (0.35 + primaryLimbLen * 0.72) * p.trunkScaleXZ;
+      const limbLocalY = (0.68 + 0.032) * p.trunkH + 0.16 * p.trunkScaleXZ + 0.34;
+      this.registerPerchSpot({
+        x: p.x + limbLocalX * Math.cos(p.rotY),
+        y: p.y + limbLocalY,
+        z: p.z - limbLocalX * Math.sin(p.rotY),
+        radius: 3.0,
+        branchYaw: p.rotY,
+        kind: 'rainforest_limb',
+      });
     }
 
     this.finalizeInstancedMesh(trunkMesh);
@@ -813,6 +940,22 @@ export class InstancedFoliage {
           y: startY + limbRise * 0.82,
           z: p.z + Math.cos(worldYaw) * horizReach,
         });
+
+        // Register 2 perch spots along the clear outer span of each giant limb.
+        const perchFractions = [0.54, 0.8] as const;
+        for (let pf = 0; pf < perchFractions.length; pf++) {
+          const t = perchFractions[pf];
+          const reachAtT = Math.cos(elevationRad) * limbLen * t;
+          const branchRadiusAtT = (0.54 * (1 - t) + 0.24 * t) * thickScale;
+          this.registerPerchSpot({
+            x: p.x + Math.sin(worldYaw) * reachAtT,
+            y: startY + limbRise * t + branchRadiusAtT + 0.34,
+            z: p.z + Math.cos(worldYaw) * reachAtT,
+            radius: 3.0,
+            branchYaw: worldYaw,
+            kind: 'giant_branch',
+          });
+        }
       }
 
       // Register thick trunk cylinder + wide oblate canopy ellipsoid into SpatialGrid.

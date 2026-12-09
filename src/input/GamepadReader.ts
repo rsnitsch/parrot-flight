@@ -15,6 +15,7 @@ const XBOX_MAPPING = {
   BUTTON_Y: 3,
   BUTTON_LB: 4,
   BUTTON_RB: 5,
+  TRIGGER_LT: 6,
   TRIGGER_RT: 7,
   BUTTON_VIEW: 8,
   BUTTON_MENU: 9,
@@ -41,6 +42,7 @@ export class GamepadReader {
     rightRawY: 0,
     buttonA: false,
     buttonB: false,
+    triggerLT: 0,
     triggerRT: 0,
     buttonX: false,
     buttonY: false,
@@ -98,6 +100,7 @@ export class GamepadReader {
     this.snapshot.rightRawY = axes[XBOX_MAPPING.RIGHT_STICK_Y] ?? 0;
     this.snapshot.buttonA = Boolean(buttons[XBOX_MAPPING.BUTTON_A]?.pressed);
     this.snapshot.buttonB = Boolean(buttons[XBOX_MAPPING.BUTTON_B]?.pressed);
+    this.snapshot.triggerLT = buttons[XBOX_MAPPING.TRIGGER_LT]?.value ?? 0;
     this.snapshot.triggerRT = buttons[XBOX_MAPPING.TRIGGER_RT]?.value ?? 0;
     this.snapshot.buttonX = Boolean(buttons[XBOX_MAPPING.BUTTON_X]?.pressed);
     this.snapshot.buttonY = Boolean(buttons[XBOX_MAPPING.BUTTON_Y]?.pressed);
@@ -168,6 +171,7 @@ export class GamepadReader {
     this.snapshot.rightRawY = 0;
     this.snapshot.buttonA = false;
     this.snapshot.buttonB = false;
+    this.snapshot.triggerLT = 0;
     this.snapshot.triggerRT = 0;
     this.snapshot.buttonX = false;
     this.snapshot.buttonY = false;

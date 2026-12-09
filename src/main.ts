@@ -12,13 +12,14 @@ import {
 } from './entities/birds/BirdSpecies.ts';
 import { ProceduralBird } from './entities/birds/ProceduralBird.ts';
 import { WingAnimator } from './entities/birds/WingAnimator.ts';
-import {
-  CollisionResolver,
-  type WorldCollisionQuery,
-} from './flightPhysics/CollisionResolver.ts';
+import { CollisionResolver } from './flightPhysics/CollisionResolver.ts';
 import { createFlightConfig, type FlightConfig } from './flightPhysics/FlightConfig.ts';
 import { FlightDynamics } from './flightPhysics/FlightDynamics.ts';
 import { createInitialFlightState } from './flightPhysics/FlightState.ts';
+import {
+  LocomotionController,
+  type WorldLocomotionQuery,
+} from './flightPhysics/LocomotionController.ts';
 import {
   createInitialSurvivalState,
   SurvivalSystem,
@@ -76,13 +77,14 @@ function bootstrap(): void {
   const collectibles = new CollectiblesManager(biome, terrain, foliage);
   scene.add(collectibles.group);
 
-  // Allocation-free collision query adapter bridging world modules to pure flightPhysics.
-  const worldCollision: WorldCollisionQuery = {
+  // Allocation-free locomotion & collision query adapter bridging world modules to pure flightPhysics.
+  const worldCollision: WorldLocomotionQuery = {
     sampleTerrainHeight: (x, z) => terrain.sampleHeight(x, z),
     sampleTerrainNormal: (x, z, out) => terrain.sampleNormal(x, z, out),
     getWaterLevel: () => terrain.getWaterLevel(),
     isWaterAt: (x, z) => terrain.isWaterAt(x, z),
     queryObstacles: (x, z, radius, out) => foliage.queryObstacles(x, z, radius, out),
+    queryPerches: (x, z, radius, out) => foliage.queryPerches(x, z, radius, out),
   };
 
   const baseFlightOverrides: Partial<FlightConfig> = {
@@ -99,6 +101,9 @@ function bootstrap(): void {
 
   const flightConfig = createFlightConfig(baseFlightOverrides, initialSpecies.flightModifiers);
   const flightDynamics = new FlightDynamics(flightConfig);
+  const locomotionController = new LocomotionController({
+    birdRadius: BIRD_COLLIDER_RADIUS,
+  });
   const survivalSystem = new SurvivalSystem();
   const survivalState = createInitialSurvivalState();
   const survivalStepInput: SurvivalStepInput = {
@@ -106,6 +111,7 @@ function bootstrap(): void {
     flappedThisStep: false,
     isOverWater: false,
     heightAboveWater: 0,
+    isNearShoreline: false,
     decayMultiplier: 1,
   };
   let fastDecayDebug = false;
@@ -130,6 +136,7 @@ function bootstrap(): void {
       softBoundaryStart: biome.terrain.softBoundaryStart,
       playableHalfExtent: biome.terrain.playableHalfExtent,
     },
+    foliage.perchSpots,
   );
   scene.add(hitboxDebug.group);
 
@@ -322,20 +329,15 @@ function bootstrap(): void {
         hitboxDebug.toggleVisible();
       }
 
-      // Pass -1000 floor to FlightDynamics so CollisionResolver handles sloped terrain,
-      // river water, and SpatialGrid tree colliders with upward-biased bounce normals.
-      flightDynamics.step(
+      // Advance flying, ground walking, or branch perching locomotion state.
+      const collisionResult = locomotionController.step(
         flightState,
         latestInput,
-        fixedDt,
-        -1000,
-        survivalState.performanceScale,
-      );
-      const collisionResult = collisionResolver.resolve(
-        flightState,
-        flightDynamics.getConfig(),
+        flightDynamics,
+        collisionResolver,
         worldCollision,
         fixedDt,
+        survivalState.performanceScale,
       );
 
       survivalStepInput.dt = fixedDt;
@@ -345,6 +347,9 @@ function bootstrap(): void {
         flightState.position.z,
       );
       survivalStepInput.heightAboveWater = flightState.position.y - terrain.getWaterLevel();
+      survivalStepInput.isNearShoreline =
+        flightState.mode === 'walking' &&
+        terrain.getSignedShoreDistance(flightState.position.x, flightState.position.z) <= 3.5;
       survivalStepInput.decayMultiplier = fastDecayDebug ? 5 : 1;
       survivalSystem.step(survivalState, survivalStepInput);
 
@@ -358,9 +363,15 @@ function bootstrap(): void {
         }
       }
 
+      if (flightState.landedThisStep) {
+        audio.playLand(flightState.mode === 'perched' ? 'perch' : 'ground');
+      }
+
       if (flightState.flappedThisStep) {
         audio.playFlap(flightState.lastFlapStrength);
       } else if (
+        flightState.mode === 'flying' &&
+        !flightState.tookOffThisStep &&
         latestInput.flapJustPressed &&
         survivalState.performanceScale < 0.999 &&
         flightState.flapCooldown > 0
@@ -369,7 +380,7 @@ function bootstrap(): void {
         hudOverlay.triggerExhaustedPulse();
       }
 
-      if (collisionResult.collided && collisionResult.surface) {
+      if (collisionResult && collisionResult.collided && collisionResult.surface) {
         audio.playBounce(collisionResult.surface);
       }
 
@@ -390,14 +401,18 @@ function bootstrap(): void {
         latestInput.cameraOrbitX,
         latestInput.cameraOrbitY,
         fixedDt,
+        flightState.mode !== 'perched',
       );
 
       const cfg = flightDynamics.getConfig();
-      const speedNorm = THREE.MathUtils.clamp(
-        (flightState.speed - cfg.minSpeed) / Math.max(0.01, cfg.maxSpeed - cfg.minSpeed),
-        0,
-        1,
-      );
+      const speedNorm =
+        flightState.mode === 'flying'
+          ? THREE.MathUtils.clamp(
+              (flightState.speed - cfg.minSpeed) / Math.max(0.01, cfg.maxSpeed - cfg.minSpeed),
+              0,
+              1,
+            )
+          : 0;
       audio.updateFlightAmbience(speedNorm, false, fixedDt);
 
       focusPos.set(
@@ -452,6 +467,8 @@ function bootstrap(): void {
           audio.isMuted(),
           latestInput.activeDevice,
           frameDt,
+          flightState.mode,
+          flightState.nearbyPrompt,
         );
       }
 

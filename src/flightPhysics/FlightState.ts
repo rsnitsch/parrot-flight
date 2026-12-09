@@ -8,6 +8,23 @@ export interface Vec3 {
   z: number;
 }
 
+export type LocomotionMode = 'flying' | 'walking' | 'perched';
+
+export type LandingPromptKind = 'none' | 'ground' | 'perch';
+
+/**
+ * Pure data representation of a perchable spot on a tree branch or limb.
+ */
+export interface PerchSpot {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  branchYaw: number;
+  kind: 'giant_branch' | 'rainforest_limb';
+}
+
 /**
  * Mutable simulation state for the flying bird, including previous-tick
  * transforms for smooth render interpolation.
@@ -52,6 +69,23 @@ export interface FlightState {
   isDiving: boolean;
   /** True when the bird should adopt a gliding wing posture. */
   isGliding: boolean;
+
+  /** Current locomotion mode: flying, walking on dry terrain, or perched on a branch. */
+  mode: LocomotionMode;
+  /** Current horizontal walking speed in m/s (used for ground hop animation). */
+  groundSpeed: number;
+  /** Currently occupied branch spot when perched, or null otherwise. */
+  activePerch: PerchSpot | null;
+  /** Whether a valid perch or ground landing spot is currently in range. */
+  nearbyPrompt: LandingPromptKind;
+  /** Subtle head look-around yaw offset (radians) while perched. */
+  headLookYaw: number;
+  /** Subtle head look-around pitch offset (radians) while perched. */
+  headLookPitch: number;
+  /** True only on the simulation step in which the bird transitioned to landed/perched. */
+  landedThisStep: boolean;
+  /** True only on the simulation step in which the bird took off into flight. */
+  tookOffThisStep: boolean;
 }
 
 /**
@@ -86,5 +120,14 @@ export function createInitialFlightState(
 
     isDiving: false,
     isGliding: false,
+
+    mode: 'flying',
+    groundSpeed: 0,
+    activePerch: null,
+    nearbyPrompt: 'none',
+    headLookYaw: 0,
+    headLookPitch: 0,
+    landedThisStep: false,
+    tookOffThisStep: false,
   };
 }

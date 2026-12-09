@@ -28,6 +28,7 @@ export class InputManager {
 
   private activeDevice: ActiveInputDevice = 'keyboard';
   private prevFlapPressed = false;
+  private prevLandPressed = false;
   private prevInvertYHeld = false;
   private prevDebugHeld = false;
   private prevHitboxHeld = false;
@@ -60,11 +61,14 @@ export class InputManager {
     this.state = {
       steer: 0,
       pitch: 0,
+      moveForward: 0,
       cameraOrbitX: 0,
       cameraOrbitY: 0,
       flapPressed: false,
       flapJustPressed: false,
       flapStrength: 0,
+      landPressed: false,
+      landJustPressed: false,
       toggleInvertYJustPressed: false,
       toggleDebugJustPressed: false,
       toggleHitboxesJustPressed: false,
@@ -83,6 +87,8 @@ export class InputManager {
         rightRaw: { x: 0, y: 0 },
         rightFiltered: { x: 0, y: 0, magnitude: 0 },
         buttonA: false,
+        buttonB: false,
+        triggerLT: 0,
         triggerRT: 0,
         spaceKey: false,
         gamepadConnected: false,
@@ -109,6 +115,7 @@ export class InputManager {
       gp.rightRawY,
       this.config.rightDeadzone,
     );
+    const ltResult = applyTriggerThreshold(gp.triggerLT, this.config.triggerThreshold);
     const rtResult = applyTriggerThreshold(gp.triggerRT, this.config.triggerThreshold);
 
     const gamepadHasActivity =
@@ -117,6 +124,7 @@ export class InputManager {
         gpRightFiltered.magnitude > 0 ||
         gp.buttonA ||
         gp.buttonB ||
+        ltResult.pressed ||
         rtResult.pressed ||
         gp.buttonX ||
         gp.buttonY ||
@@ -224,13 +232,21 @@ export class InputManager {
       flapStrength = rtResult.strength;
     }
 
+    // Merge land controls across both devices (Xbox B, LT >= threshold, C, or Shift).
+    const landPressed = gp.buttonB || ltResult.pressed || kb.landHeld;
+    const landJustPressed = landPressed && !this.prevLandPressed;
+    this.prevLandPressed = landPressed;
+
     this.state.steer = leftFiltered.x;
     this.state.pitch = mapPitchAxis(leftFiltered.y, this.config.invertY);
+    this.state.moveForward = -leftFiltered.y;
     this.state.cameraOrbitX = rightFiltered.x;
     this.state.cameraOrbitY = rightFiltered.y;
     this.state.flapPressed = flapPressed;
     this.state.flapJustPressed = flapJustPressed;
     this.state.flapStrength = flapStrength;
+    this.state.landPressed = landPressed;
+    this.state.landJustPressed = landJustPressed;
     this.state.toggleInvertYJustPressed = toggleInvertYJustPressed;
     this.state.toggleDebugJustPressed = toggleDebugJustPressed;
     this.state.toggleHitboxesJustPressed = toggleHitboxesJustPressed;
@@ -259,6 +275,8 @@ export class InputManager {
     debug.rightFiltered.magnitude = rightFiltered.magnitude;
 
     debug.buttonA = gp.buttonA;
+    debug.buttonB = gp.buttonB;
+    debug.triggerLT = gp.triggerLT;
     debug.triggerRT = gp.triggerRT;
     debug.spaceKey = kb.flapHeld;
     debug.gamepadConnected = gp.connected;

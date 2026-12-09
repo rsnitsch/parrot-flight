@@ -70,6 +70,7 @@ export class FollowCamera {
   private orbitYawOffset = 0;
   private orbitPitchOffset = 0;
   private orbitIdleTimer = 0;
+  private closeBlend = 0;
   private initialized = false;
   private currentFov: number;
 
@@ -90,24 +91,36 @@ export class FollowCamera {
 
   /**
    * Updates right-stick free orbit offsets and auto-recenter timer during the fixed step.
+   * When autoRecenter is false (perched), allows full unrestricted horizontal orbit.
    */
-  public updateOrbit(orbitX: number, orbitY: number, dt: number): void {
+  public updateOrbit(
+    orbitX: number,
+    orbitY: number,
+    dt: number,
+    autoRecenter = true,
+  ): void {
     const cfg = this.config;
     const orbitActive = Math.abs(orbitX) > 0.001 || Math.abs(orbitY) > 0.001;
 
     if (orbitActive) {
-      this.orbitYawOffset = THREE.MathUtils.clamp(
-        this.orbitYawOffset - orbitX * cfg.orbitYawSpeed * dt,
-        -cfg.maxOrbitYawRad,
-        cfg.maxOrbitYawRad,
-      );
+      const nextYaw = this.orbitYawOffset - orbitX * cfg.orbitYawSpeed * dt;
+      this.orbitYawOffset = autoRecenter
+        ? THREE.MathUtils.clamp(nextYaw, -cfg.maxOrbitYawRad, cfg.maxOrbitYawRad)
+        : nextYaw;
       this.orbitPitchOffset = THREE.MathUtils.clamp(
         this.orbitPitchOffset + orbitY * cfg.orbitPitchSpeed * dt,
         cfg.minOrbitPitchRad,
         cfg.maxOrbitPitchRad,
       );
       this.orbitIdleTimer = 0;
-    } else {
+    } else if (autoRecenter) {
+      // Wrap arbitrary perched orbit angles into [-PI, PI] so recentering takes the shortest arc.
+      if (Math.abs(this.orbitYawOffset) > Math.PI) {
+        let wrapped = (this.orbitYawOffset + Math.PI) % (Math.PI * 2);
+        if (wrapped < 0) wrapped += Math.PI * 2;
+        this.orbitYawOffset = wrapped - Math.PI;
+      }
+
       this.orbitIdleTimer += dt;
       if (this.orbitIdleTimer >= cfg.recenterDelay) {
         const recenterAlpha = 1 - Math.exp(-cfg.recenterDamping * dt);
@@ -147,6 +160,12 @@ export class FollowCamera {
   ): void {
     const cfg = this.config;
     const t = THREE.MathUtils.clamp(alpha, 0, 1);
+    const safeDt = Math.max(frameDt, 1 / 240);
+
+    // Smoothly pull camera closer when walking or perched.
+    const targetClose = state.mode === 'flying' ? 0 : 1;
+    const closeAlpha = 1 - Math.exp(-4.5 * safeDt);
+    this.closeBlend = THREE.MathUtils.lerp(this.closeBlend, targetClose, closeAlpha);
 
     // Interpolated bird transform.
     this.birdPos.set(
@@ -157,14 +176,15 @@ export class FollowCamera {
     const yaw = THREE.MathUtils.lerp(state.previousYaw, state.yaw, t);
     const pitch = THREE.MathUtils.lerp(state.previousPitch, state.pitch, t);
 
-    // Pull camera slightly further back at high dive/boost speeds for speed sensation.
+    // Pull camera slightly further back at high dive/boost speeds; closer when grounded/perched.
     const speedSpan = Math.max(0.01, flightConfig.maxSpeed - flightConfig.minSpeed);
-    const speedNorm = THREE.MathUtils.clamp(
-      (state.speed - flightConfig.minSpeed) / speedSpan,
-      0,
-      1,
-    );
-    const dynamicDistance = cfg.followDistance + speedNorm * 1.15;
+    const speedNorm =
+      state.mode === 'flying'
+        ? THREE.MathUtils.clamp((state.speed - flightConfig.minSpeed) / speedSpan, 0, 1)
+        : 0;
+    const flyingDistance = cfg.followDistance + speedNorm * 1.15;
+    const closeDistance = state.mode === 'perched' ? 4.8 : 5.4;
+    const dynamicDistance = THREE.MathUtils.lerp(flyingDistance, closeDistance, this.closeBlend);
 
     // Combine bird heading + subtle pitch follow + right-stick orbit offset.
     const totalYaw = yaw + this.orbitYawOffset;
@@ -187,12 +207,18 @@ export class FollowCamera {
       this.birdPos.z + Math.cos(totalYaw) * horizDist,
     );
 
-    // Reduce forward look-ahead while orbiting manually so the bird stays nicely centered.
+    // Reduce forward look-ahead while orbiting manually, walking, or perched.
     const orbitMagnitude = Math.min(
       1,
       Math.hypot(this.orbitYawOffset, this.orbitPitchOffset) / 0.6,
     );
-    const lookAhead = cfg.lookAheadDistance * (1 - orbitMagnitude * 0.85);
+    const closeLookAhead = state.mode === 'perched' ? 0 : 0.7;
+    const modeLookAhead = THREE.MathUtils.lerp(
+      cfg.lookAheadDistance,
+      closeLookAhead,
+      this.closeBlend,
+    );
+    const lookAhead = modeLookAhead * (1 - orbitMagnitude * 0.85);
     const forwardX = -Math.sin(yaw);
     const forwardZ = -Math.cos(yaw);
 
@@ -201,8 +227,6 @@ export class FollowCamera {
       this.birdPos.y + cfg.lookAtHeightOffset,
       this.birdPos.z + forwardZ * lookAhead,
     );
-
-    const safeDt = Math.max(frameDt, 1 / 240);
 
     if (!this.initialized) {
       this.camera.position.copy(this.desiredPos);

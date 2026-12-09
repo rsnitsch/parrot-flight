@@ -170,4 +170,21 @@ describe('SurvivalSystem', () => {
     });
     expect(state.performanceScale).toBeCloseTo(0.65, 5);
   });
+
+  it('refills thirst and sets isDrinking when standing near the river shoreline', () => {
+    const system = new SurvivalSystem();
+    const state = createInitialSurvivalState();
+    state.thirst = 50;
+
+    system.step(state, {
+      dt: 0.5,
+      flappedThisStep: false,
+      isOverWater: false,
+      heightAboveWater: 1.0,
+      isNearShoreline: true,
+    });
+
+    expect(state.isDrinking).toBe(true);
+    expect(state.thirst).toBeGreaterThan(65);
+  });
 });
