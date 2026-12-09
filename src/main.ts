@@ -347,12 +347,24 @@ function bootstrap(): void {
         flightState.position.z,
       );
       survivalStepInput.heightAboveWater = flightState.position.y - terrain.getWaterLevel();
-      survivalStepInput.isNearShoreline =
-        flightState.mode === 'walking' &&
-        terrain.getSignedShoreDistance(flightState.position.x, flightState.position.z) <= 3.5;
-      const isResting =
-        flightState.mode === 'perched' ||
-        (flightState.mode === 'walking' && flightState.groundSpeed <= 0.12);
+      const shoreDist = terrain.getSignedShoreDistance(
+        flightState.position.x,
+        flightState.position.z,
+      );
+      const isStandingStill =
+        flightState.mode === 'walking' && flightState.groundSpeed <= 0.12;
+      let isFacingRiver = false;
+      if (isStandingStill && shoreDist <= 3.5) {
+        const fwdX = -Math.sin(flightState.yaw);
+        const fwdZ = -Math.cos(flightState.yaw);
+        const aheadShoreDist = terrain.getSignedShoreDistance(
+          flightState.position.x + fwdX * 2.5,
+          flightState.position.z + fwdZ * 2.5,
+        );
+        isFacingRiver = aheadShoreDist < shoreDist - 1.5;
+      }
+      survivalStepInput.isNearShoreline = isStandingStill && shoreDist <= 3.5 && isFacingRiver;
+      const isResting = flightState.mode === 'perched' || isStandingStill;
       const activityDecayMultiplier = isResting
         ? 0.25
         : flightState.mode === 'walking'
