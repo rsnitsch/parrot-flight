@@ -78,7 +78,7 @@ export const JUNGLE_BIOME: Readonly<BiomeDefinition> = {
     hummingbirdCount: 28,
     riverTurtleCount: 6,
     capybaraCount: 6,
-    frogCount: 4,
+    frogCount: 6,
     flockColors: ['#1ec8c8', '#ff6e40', '#ffd23f', '#f43f5e', '#38bdf8'],
     hummingbirdColors: ['#00f5d4', '#ff2a85', '#38bdf8', '#fbbf24', '#c084fc'],
     flowerColors: ['#ec4899', '#fb7185', '#facc15', '#ff6b6b', '#f472b6'],

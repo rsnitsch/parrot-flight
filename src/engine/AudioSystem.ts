@@ -226,10 +226,10 @@ export class AudioSystem {
       this.playFlockCall(prox01);
     }
 
-    // 3. Riverbank frog croaks when within 32m of a frog.
-    if (proximity.nearestFrogDist < 32 && this.frogCroakCooldown <= 0) {
-      const prox01 = Math.max(0.2, 1 - proximity.nearestFrogDist / 32);
-      this.frogCroakCooldown = 2.0 + Math.random() * 2.8;
+    // 3. Riverbank frog croaks when within 52m of a frog.
+    if (proximity.nearestFrogDist < 52 && this.frogCroakCooldown <= 0) {
+      const prox01 = Math.max(0.28, 1 - proximity.nearestFrogDist / 52);
+      this.frogCroakCooldown = 1.4 + Math.random() * 1.6;
       this.playFrogCroak(prox01);
     }
   }
@@ -839,29 +839,29 @@ export class AudioSystem {
     const master = this.masterGain!;
     const now = ctx.currentTime;
 
-    const croaks = Math.random() > 0.35 ? 2 : 1;
-    const baseFreq = 105 + Math.random() * 28;
-    const peakGain = 0.045 + proximity01 * 0.09;
+    const croaks = Math.random() > 0.25 ? 2 : 1;
+    const baseFreq = 115 + Math.random() * 26;
+    const peakGain = 0.14 + proximity01 * 0.22;
 
     for (let i = 0; i < croaks; i++) {
-      const t0 = now + i * 0.22;
+      const t0 = now + i * 0.23;
       const osc = ctx.createOscillator();
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(baseFreq, t0);
-      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.48, t0 + 0.075);
-      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.08, t0 + 0.15);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.55, t0 + 0.085);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.05, t0 + 0.18);
 
       const formant = ctx.createBiquadFilter();
       formant.type = 'bandpass';
-      formant.Q.value = 4.2;
-      formant.frequency.setValueAtTime(480, t0);
-      formant.frequency.exponentialRampToValueAtTime(820, t0 + 0.08);
-      formant.frequency.exponentialRampToValueAtTime(540, t0 + 0.16);
+      formant.Q.value = 2.4;
+      formant.frequency.setValueAtTime(380, t0);
+      formant.frequency.exponentialRampToValueAtTime(920, t0 + 0.085);
+      formant.frequency.exponentialRampToValueAtTime(480, t0 + 0.18);
 
       const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.0008, t0);
+      gain.gain.setValueAtTime(0.001, t0);
       gain.gain.linearRampToValueAtTime(peakGain, t0 + 0.025);
-      gain.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.17);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.2);
 
       osc.connect(formant);
       formant.connect(gain);
@@ -875,7 +875,7 @@ export class AudioSystem {
       }
 
       osc.start(t0);
-      osc.stop(t0 + 0.19);
+      osc.stop(t0 + 0.22);
     }
   }
 
