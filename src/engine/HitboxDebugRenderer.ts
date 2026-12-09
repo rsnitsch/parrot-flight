@@ -4,7 +4,7 @@ import type {
   CollectiblesManager,
 } from '../entities/CollectiblesManager.ts';
 import type { TreeCollider } from '../flightPhysics/CollisionResolver.ts';
-import type { FlightState } from '../flightPhysics/FlightState.ts';
+import type { FlightState, PerchSpot } from '../flightPhysics/FlightState.ts';
 
 export interface HitboxDebugConfig {
   birdRadius: number;
@@ -61,6 +61,7 @@ export class HitboxDebugRenderer {
     colliders: readonly TreeCollider[],
     collectibles: CollectiblesManager,
     config: HitboxDebugConfig,
+    perchSpots: readonly PerchSpot[] = [],
   ) {
     this.group.visible = false;
 
@@ -81,6 +82,9 @@ export class HitboxDebugRenderer {
 
     // 2. Static obstacle crown ellipsoids + trunk cylinders via 2 InstancedMeshes.
     this.buildObstacleMeshes(colliders);
+
+    // 2b. Perch detection volumes via 1 InstancedMesh (magenta wireframe spheres).
+    this.buildPerchMeshes(perchSpots);
 
     // 3. Collectible pickup radius spheres via 1 InstancedMesh.
     const pickupCount = Math.max(1, collectibles.getItemCount());
@@ -261,6 +265,35 @@ export class HitboxDebugRenderer {
       trunkMesh.instanceMatrix.needsUpdate = true;
       this.group.add(trunkMesh);
     }
+  }
+
+  private buildPerchMeshes(perchSpots: readonly PerchSpot[]): void {
+    if (perchSpots.length === 0) {
+      return;
+    }
+
+    const perchGeo = new THREE.SphereGeometry(1, 10, 8);
+    this.geometries.push(perchGeo);
+    const perchMat = new THREE.MeshBasicMaterial({
+      color: '#d946ef',
+      wireframe: true,
+      transparent: true,
+      opacity: 0.45,
+    });
+    this.materials.push(perchMat);
+
+    const perchMesh = new THREE.InstancedMesh(perchGeo, perchMat, perchSpots.length);
+    perchMesh.frustumCulled = false;
+
+    for (let i = 0; i < perchSpots.length; i++) {
+      const spot = perchSpots[i];
+      this.pos.set(spot.x, spot.y, spot.z);
+      this.scale.setScalar(spot.radius);
+      this.mat4.compose(this.pos, this.quat, this.scale);
+      perchMesh.setMatrixAt(i, this.mat4);
+    }
+    perchMesh.instanceMatrix.needsUpdate = true;
+    this.group.add(perchMesh);
   }
 
   private buildPerimeterLoop(halfExtent: number, colorHex: string): THREE.LineLoop {

@@ -28,6 +28,7 @@ export class ProceduralBird {
     this.speciesId = species.id;
 
     const bodyRoot = new THREE.Group();
+    const headGroup = new THREE.Group();
     const leftShoulderPivot = new THREE.Group();
     const leftOuterWingPivot = new THREE.Group();
     const rightShoulderPivot = new THREE.Group();
@@ -36,6 +37,7 @@ export class ProceduralBird {
 
     this.joints = {
       bodyRoot,
+      headGroup,
       leftShoulderPivot,
       leftOuterWingPivot,
       rightShoulderPivot,
@@ -261,7 +263,7 @@ export class ProceduralBird {
         )
       : bodyPrimaryMat;
 
-    const headGroup = new THREE.Group();
+    const headGroup = this.joints.headGroup;
     headGroup.position.set(0, 0.17, species.id === 'cockatoo' ? -0.74 : -0.82);
     bodyRoot.add(headGroup);
 
@@ -333,14 +335,19 @@ export class ProceduralBird {
       );
     }
 
-    // 4. Tucked feet under the belly.
+    // 4. Tucked feet under the belly (articulated for ground hop/waddle).
     const footGeo = this.trackGeo(new THREE.BoxGeometry(0.08, 0.08, 0.22));
-    for (const side of [-1, 1] as const) {
-      const foot = new THREE.Mesh(footGeo, feetMat);
-      foot.position.set(side * 0.14, -0.32, 0.18);
-      foot.rotation.x = 0.25;
-      bodyRoot.add(foot);
-    }
+    const leftFoot = new THREE.Mesh(footGeo, feetMat);
+    leftFoot.position.set(-0.14, -0.32, 0.18);
+    leftFoot.rotation.x = 0.25;
+    bodyRoot.add(leftFoot);
+
+    const rightFoot = new THREE.Mesh(footGeo, feetMat);
+    rightFoot.position.set(0.14, -0.32, 0.18);
+    rightFoot.rotation.x = 0.25;
+    bodyRoot.add(rightFoot);
+
+    this.joints.feet = [leftFoot, rightFoot];
 
     // 5. Articulated two-joint wings (Left & Right).
     const wingSpanScale =

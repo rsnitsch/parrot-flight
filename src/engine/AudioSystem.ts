@@ -144,10 +144,11 @@ export class AudioSystem {
     const now = this.ctx.currentTime;
     const clampedSpeed = Math.max(0, Math.min(1, speedNorm));
 
-    // Airflow wind: gentle low whisper at cruise, airier rush during fast dives.
+    // Airflow wind: near-silent when grounded/perched, gentle whisper at cruise, airier rush in dives.
     if (this.windFilter && this.windGain) {
-      const targetFreq = isPaused ? 220 : 280 + clampedSpeed * 680;
-      const targetGain = isPaused ? 0.008 : 0.02 + clampedSpeed * 0.075;
+      const isGrounded = clampedSpeed <= 0.001;
+      const targetFreq = isPaused ? 220 : isGrounded ? 200 : 280 + clampedSpeed * 680;
+      const targetGain = isPaused ? 0.008 : isGrounded ? 0.004 : 0.02 + clampedSpeed * 0.075;
       this.windFilter.frequency.setTargetAtTime(targetFreq, now, 0.08);
       this.windGain.gain.setTargetAtTime(targetGain, now, 0.08);
     }
@@ -219,6 +220,57 @@ export class AudioSystem {
     oscGain.connect(master);
     osc.start(now);
     osc.stop(now + 0.13);
+  }
+
+  /**
+   * Plays a gentle procedural touchdown cue when landing on ground or perching on a branch.
+   */
+  public playLand(kind: 'ground' | 'perch'): void {
+    if (!this.canPlay()) {
+      return;
+    }
+    const ctx = this.ctx!;
+    const master = this.masterGain!;
+    const now = ctx.currentTime;
+
+    if (kind === 'perch') {
+      // Crisp light wooden twig tap.
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(160, now + 0.065);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.14, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+
+      osc.connect(gain);
+      gain.connect(master);
+      osc.start(now);
+      osc.stop(now + 0.08);
+    } else {
+      // Soft cushioned grass/sand pat.
+      if (this.noiseBuffer) {
+        const noise = ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(420, now);
+        filter.frequency.exponentialRampToValueAtTime(140, now + 0.09);
+
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.16, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(master);
+        noise.start(now, Math.random() * 1.2, 0.11);
+      }
+    }
   }
 
   /**

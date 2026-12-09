@@ -43,6 +43,8 @@ export interface SurvivalStepInput {
   isOverWater: boolean;
   /** Bird altitude above the water surface in meters. */
   heightAboveWater: number;
+  /** True when standing near the river shoreline while grounded. */
+  isNearShoreline?: boolean;
   /** Optional debug multiplier for hunger/thirst decay rates (defaults to 1). */
   decayMultiplier?: number;
 }
@@ -107,8 +109,10 @@ export class SurvivalSystem {
     }
     state.hunger = clamp(state.hunger - hungerDrain * decayMult, 0, 100);
 
-    // 2. Thirst refill while skimming low over water, otherwise gradual decay.
-    const canDrink = input.isOverWater && input.heightAboveWater <= cfg.maxDrinkAltitude;
+    // 2. Thirst refill while skimming low over water or standing by the shoreline, otherwise gradual decay.
+    const canDrink =
+      (input.isOverWater && input.heightAboveWater <= cfg.maxDrinkAltitude) ||
+      Boolean(input.isNearShoreline);
     if (canDrink) {
       const wasBelowFull = state.thirst < 99.9;
       state.thirst = clamp(state.thirst + cfg.thirstRefillPerSec * dt, 0, 100);

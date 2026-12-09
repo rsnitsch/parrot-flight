@@ -2,6 +2,7 @@ import type {
   CollectibleKind,
   CollectibleScoreState,
 } from '../entities/CollectiblesManager.ts';
+import type { LandingPromptKind, LocomotionMode } from '../flightPhysics/FlightState.ts';
 import {
   DEFAULT_SURVIVAL_CONFIG,
   type SurvivalState,
@@ -45,6 +46,7 @@ export class HudOverlay {
   private readonly muteBadgeBtn: HTMLButtonElement;
   private readonly menuBadgeBtn: HTMLButtonElement;
   private readonly toastEl: HTMLElement;
+  private readonly actionPromptEl: HTMLElement;
   private readonly controlsHintEl: HTMLElement;
   private readonly exhaustedVignetteEl: HTMLElement;
   private readonly canvasEl: HTMLCanvasElement | null;
@@ -62,6 +64,7 @@ export class HudOverlay {
   private lastHitboxes: boolean | null = null;
   private lastMuted: boolean | null = null;
   private lastDevice: ActiveInputDevice | null = null;
+  private lastPromptText = '';
 
   private ringPopTimer = 0;
   private fruitPopTimer = 0;
@@ -211,9 +214,14 @@ export class HudOverlay {
         </div>
       </div>
 
+      <div style="position:absolute;bottom:52px;left:50%;transform:translateX(-50%);">
+        <div data-role="action-prompt" style="opacity:0;transform:translateY(4px);padding:6px 16px;border-radius:999px;background:rgba(10,32,42,0.82);backdrop-filter:blur(8px);border:1.5px solid rgba(110,231,183,0.65);color:#ecfdf5;font-size:12.5px;font-weight:700;letter-spacing:0.25px;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,0.3);transition:opacity 160ms ease, transform 160ms ease;">
+        </div>
+      </div>
+
       <div style="position:absolute;bottom:14px;left:50%;transform:translateX(-50%);">
         <div data-role="controls-hint" style="padding:6px 16px;border-radius:999px;background:rgba(10,26,34,0.62);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,0.16);color:#e4f4f1;font-size:11.5px;font-weight:500;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,0.22);">
-          L-Stick / WASD: Fly &nbsp;·&nbsp; A / RT / Space: Flap &nbsp;·&nbsp; R-Stick: Camera &nbsp;·&nbsp; Menu / Esc: Birds &nbsp;·&nbsp; M: Sound
+          L-Stick / WASD: Fly &nbsp;·&nbsp; A / RT / Space: Flap &nbsp;·&nbsp; B / LT / C / Shift: Land &nbsp;·&nbsp; R-Stick: Camera &nbsp;·&nbsp; Menu / Esc: Birds
         </div>
       </div>
     `;
@@ -240,6 +248,7 @@ export class HudOverlay {
     this.muteBadgeBtn = this.query<HTMLButtonElement>('[data-role="mute-badge"]');
     this.menuBadgeBtn = this.query<HTMLButtonElement>('[data-role="menu-badge"]');
     this.toastEl = this.query('[data-role="pickup-toast"]');
+    this.actionPromptEl = this.query('[data-role="action-prompt"]');
     this.controlsHintEl = this.query('[data-role="controls-hint"]');
     this.exhaustedVignetteEl = this.query('[data-role="exhausted-vignette"]');
     this.canvasEl = container.querySelector('canvas');
@@ -322,6 +331,8 @@ export class HudOverlay {
     muted: boolean,
     activeDevice: ActiveInputDevice,
     dt: number,
+    locomotionMode: LocomotionMode = 'flying',
+    nearbyPrompt: LandingPromptKind = 'none',
   ): void {
     if (score.ringsCollected !== this.lastRings) {
       this.lastRings = score.ringsCollected;
@@ -434,8 +445,35 @@ export class HudOverlay {
         activeDevice === 'gamepad' ? 'Birds (Menu)' : 'Birds (Esc)';
       this.controlsHintEl.innerHTML =
         activeDevice === 'gamepad'
-          ? '<strong>Xbox:</strong> L-Stick Fly &nbsp;·&nbsp; A / RT Flap &nbsp;·&nbsp; R-Stick Camera &nbsp;·&nbsp; Menu Birds &nbsp;·&nbsp; Y Invert Y &nbsp;·&nbsp; X Hitboxes &nbsp;·&nbsp; View Debug'
-          : '<strong>Controls:</strong> WASD / Arrows Fly &nbsp;·&nbsp; Space Flap &nbsp;·&nbsp; IJKL / QE Camera &nbsp;·&nbsp; Esc Birds &nbsp;·&nbsp; M Sound &nbsp;·&nbsp; V Invert Y &nbsp;·&nbsp; F3 Debug';
+          ? '<strong>Xbox:</strong> L-Stick Fly &nbsp;·&nbsp; A / RT Flap &nbsp;·&nbsp; LT Brake &nbsp;·&nbsp; B Land &nbsp;·&nbsp; R-Stick Camera &nbsp;·&nbsp; Menu Birds &nbsp;·&nbsp; Y Invert Y &nbsp;·&nbsp; X Hitboxes'
+          : '<strong>Controls:</strong> WASD / Arrows Fly &nbsp;·&nbsp; Space Flap &nbsp;·&nbsp; Shift Brake &nbsp;·&nbsp; C Land &nbsp;·&nbsp; IJKL / QE Camera &nbsp;·&nbsp; Esc Birds &nbsp;·&nbsp; M Sound &nbsp;·&nbsp; F3 Debug';
+    }
+
+    let promptText = '';
+    if (locomotionMode === 'flying') {
+      if (nearbyPrompt === 'perch') {
+        promptText = activeDevice === 'gamepad' ? 'Press B to Perch' : 'Press C to Perch';
+      } else if (nearbyPrompt === 'ground') {
+        promptText = activeDevice === 'gamepad' ? 'Press B to Land' : 'Press C to Land';
+      } else if (nearbyPrompt === 'brake_perch' || nearbyPrompt === 'brake_ground') {
+        promptText =
+          activeDevice === 'gamepad' ? 'Hold LT to Slow Down' : 'Hold Shift to Slow Down';
+      }
+    } else {
+      promptText =
+        activeDevice === 'gamepad' ? 'Press A / RT to Take Off' : 'Press Space to Take Off';
+    }
+
+    if (promptText !== this.lastPromptText) {
+      this.lastPromptText = promptText;
+      if (promptText) {
+        this.actionPromptEl.textContent = promptText;
+        this.actionPromptEl.style.opacity = '1';
+        this.actionPromptEl.style.transform = 'translateY(0)';
+      } else {
+        this.actionPromptEl.style.opacity = '0';
+        this.actionPromptEl.style.transform = 'translateY(4px)';
+      }
     }
 
     if (this.ringPopTimer > 0) {
