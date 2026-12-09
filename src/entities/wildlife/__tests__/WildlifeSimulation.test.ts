@@ -76,7 +76,7 @@ describe('WildlifeSimulation', () => {
     expect(simA.circuits.length).toBeLessThanOrEqual(3);
     expect(simA.flockBirds.length).toBeGreaterThanOrEqual(18);
     expect(simA.flockBirds.length).toBeLessThanOrEqual(24);
-    expect(simA.hummingbirds.length).toBe(12);
+    expect(simA.hummingbirds.length).toBe(cfg.hummingbirdCount);
     expect(simA.groundAnimals.length).toBeGreaterThanOrEqual(12);
     expect(simA.groundAnimals.length).toBeLessThanOrEqual(18);
 

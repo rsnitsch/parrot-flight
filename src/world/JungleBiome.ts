@@ -75,12 +75,12 @@ export const JUNGLE_BIOME: Readonly<BiomeDefinition> = {
   wildlife: {
     flockCount: 3,
     birdsPerFlock: 7,
-    hummingbirdCount: 12,
+    hummingbirdCount: 28,
     riverTurtleCount: 6,
     capybaraCount: 6,
     frogCount: 4,
     flockColors: ['#1ec8c8', '#ff6e40', '#ffd23f', '#f43f5e', '#38bdf8'],
-    hummingbirdColors: ['#10b981', '#06b6d4', '#14b8a6', '#22c55e', '#0ea5e9'],
+    hummingbirdColors: ['#00f5d4', '#ff2a85', '#38bdf8', '#fbbf24', '#c084fc'],
     flowerColors: ['#ec4899', '#fb7185', '#facc15', '#ff6b6b', '#f472b6'],
   },
 };

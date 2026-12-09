@@ -127,40 +127,40 @@ export function createFlockBirdGeometries(): WingedBirdGeometries {
 export function createHummingbirdGeometries(): WingedBirdGeometries {
   const bodyParts: ColoredGeometryPart[] = [];
 
-  // Compact teardrop torso
-  const torso = new THREE.IcosahedronGeometry(0.14, 0);
-  torso.scale(0.82, 0.78, 1.55);
+  // Compact teardrop torso (stylized scale for clear readability from the air)
+  const torso = new THREE.IcosahedronGeometry(0.26, 0);
+  torso.scale(0.84, 0.8, 1.6);
   bodyParts.push({ geometry: torso, color: '#ffffff' });
 
   // Head
-  const head = new THREE.IcosahedronGeometry(0.1, 0);
-  head.translate(0, 0.07, -0.22);
-  bodyParts.push({ geometry: head, color: '#f2f2f2' });
+  const head = new THREE.IcosahedronGeometry(0.18, 0);
+  head.translate(0, 0.13, -0.42);
+  bodyParts.push({ geometry: head, color: '#f8fafc' });
 
   // Long slender needle beak
-  const beak = new THREE.ConeGeometry(0.022, 0.34, 4);
+  const beak = new THREE.ConeGeometry(0.04, 0.62, 4);
   beak.rotateX(-Math.PI * 0.5);
-  beak.translate(0, 0.06, -0.44);
+  beak.translate(0, 0.11, -0.82);
   bodyParts.push({ geometry: beak, color: '#1e293b' });
 
   // Forked tail
-  const tailL = new THREE.BoxGeometry(0.055, 0.02, 0.28);
-  tailL.rotateY(0.18);
-  tailL.translate(-0.045, -0.01, 0.3);
-  bodyParts.push({ geometry: tailL, color: '#d0d0d0' });
+  const tailL = new THREE.BoxGeometry(0.1, 0.035, 0.52);
+  tailL.rotateY(0.2);
+  tailL.translate(-0.085, -0.02, 0.56);
+  bodyParts.push({ geometry: tailL, color: '#e2e8f0' });
 
-  const tailR = new THREE.BoxGeometry(0.055, 0.02, 0.28);
-  tailR.rotateY(-0.18);
-  tailR.translate(0.045, -0.01, 0.3);
-  bodyParts.push({ geometry: tailR, color: '#d0d0d0' });
+  const tailR = new THREE.BoxGeometry(0.1, 0.035, 0.52);
+  tailR.rotateY(-0.2);
+  tailR.translate(0.085, -0.02, 0.56);
+  bodyParts.push({ geometry: tailR, color: '#e2e8f0' });
 
   const body = mergeColoredParts(bodyParts);
 
   const buildWing = (side: -1 | 1): THREE.BufferGeometry => {
-    const blade = new THREE.BoxGeometry(0.46, 0.022, 0.14);
+    const blade = new THREE.BoxGeometry(0.88, 0.04, 0.26);
     blade.rotateY(side * -0.18);
-    blade.translate(side * 0.23, 0, 0.03);
-    return mergeColoredParts([{ geometry: blade, color: '#e2f8f5' }]);
+    blade.translate(side * 0.44, 0, 0.05);
+    return mergeColoredParts([{ geometry: blade, color: '#f0fdfa' }]);
   };
 
   return {

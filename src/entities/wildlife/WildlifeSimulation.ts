@@ -356,9 +356,11 @@ function buildHummingbirdTerritories(
       return da - db;
     });
 
-    const poolSize = Math.min(sortedIndices.length, Math.max(count * 5, 48));
+    const poolSize = Math.min(sortedIndices.length, Math.max(count * 3, 36));
     for (let h = 0; h < count; h++) {
-      const seedIdx = sortedIndices[(h * 3 + rng.int(0, 2)) % poolSize];
+      // Cluster the first half tightly around the closest bushes near spawn & riverbanks.
+      const localPool = h < Math.ceil(count * 0.5) ? Math.min(poolSize, 22) : poolSize;
+      const seedIdx = sortedIndices[(h * 2 + rng.int(0, 1)) % localPool];
       const seedAnchor = anchors[seedIdx];
       const territory: Vec3[] = [seedAnchor];
       const targetSize = rng.int(3, 5);
@@ -433,10 +435,10 @@ function setupHummingbirdHover(bird: HummingbirdState, rng: SeededRandom): void 
   bird.stateDuration = rng.range(2.2, 4.2);
   bird.hoverOffsetAngle = rng.range(0, Math.PI * 2);
 
-  const hoverDist = 0.65;
+  const hoverDist = 0.85;
   bird.x = anchor.x + Math.cos(bird.hoverOffsetAngle) * hoverDist;
   bird.z = anchor.z + Math.sin(bird.hoverOffsetAngle) * hoverDist;
-  bird.y = anchor.y + 0.15;
+  bird.y = anchor.y + 0.45;
 
   const toFlowerX = anchor.x - bird.x;
   const toFlowerZ = anchor.z - bird.z;
@@ -464,19 +466,19 @@ function beginHummingbirdDart(bird: HummingbirdState, rng: SeededRandom): void {
   bird.startY = bird.y;
   bird.startZ = bird.z;
 
-  bird.endX = target.x + Math.cos(nextAngle) * 0.65;
-  bird.endY = target.y + 0.15;
-  bird.endZ = target.z + Math.sin(nextAngle) * 0.65;
+  bird.endX = target.x + Math.cos(nextAngle) * 0.85;
+  bird.endY = target.y + 0.45;
+  bird.endZ = target.z + Math.sin(nextAngle) * 0.85;
 
   const midX = (bird.startX + bird.endX) * 0.5;
   const midZ = (bird.startZ + bird.endZ) * 0.5;
   const dist = Math.hypot(bird.endX - bird.startX, bird.endZ - bird.startZ);
   const perpX = dist > 0.01 ? -(bird.endZ - bird.startZ) / dist : 0;
   const perpZ = dist > 0.01 ? (bird.endX - bird.startX) / dist : 0;
-  const sideArc = rng.range(-1.8, 1.8);
+  const sideArc = rng.range(-2.2, 2.2);
 
   bird.ctrlX = midX + perpX * sideArc;
-  bird.ctrlY = Math.max(bird.startY, bird.endY) + rng.range(0.9, 2.2);
+  bird.ctrlY = Math.max(bird.startY, bird.endY) + rng.range(1.6, 2.8);
   bird.ctrlZ = midZ + perpZ * sideArc;
 }
 
@@ -491,10 +493,10 @@ function stepHummingbird(bird: HummingbirdState, dt: number, rng: SeededRandom):
 
   if (bird.mode === 'hover_drink') {
     const anchor = bird.territory[bird.currentAnchorIndex];
-    const hoverDist = 0.65;
+    const hoverDist = 0.85;
     bird.x = anchor.x + Math.cos(bird.hoverOffsetAngle) * hoverDist;
     bird.z = anchor.z + Math.sin(bird.hoverOffsetAngle) * hoverDist;
-    bird.y = anchor.y + 0.15 + Math.sin(bird.stateTimer * 5.5) * 0.06;
+    bird.y = anchor.y + 0.45 + Math.sin(bird.stateTimer * 5.5) * 0.08;
 
     const toFlowerX = anchor.x - bird.x;
     const toFlowerZ = anchor.z - bird.z;

@@ -118,8 +118,10 @@ export class AmbientWildlifeManager {
     const humMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
       vertexColors: true,
-      roughness: 0.38,
-      metalness: 0.24,
+      emissive: '#1e3a4c',
+      emissiveIntensity: 0.25,
+      roughness: 0.28,
+      metalness: 0.28,
       flatShading: true,
     });
     this.materials.push(humMat);
@@ -270,14 +272,14 @@ export class AmbientWildlifeManager {
       this.mat4.compose(this.pos, this.quat, this.scale);
       this.hummingbirdBodyMesh.setMatrixAt(i, this.mat4);
 
-      this.wingOffset.set(-0.08, 0.03, -0.02);
+      this.wingOffset.set(-0.15, 0.05, -0.04);
       this.euler.set(0, 0, -h.wingAngle, 'YXZ');
       this.wingQuat.setFromEuler(this.euler);
       this.localMat.compose(this.wingOffset, this.wingQuat, this.unitScale);
       this.wingMat.multiplyMatrices(this.mat4, this.localMat);
       this.hummingbirdLeftWingMesh.setMatrixAt(i, this.wingMat);
 
-      this.wingOffset.set(0.08, 0.03, -0.02);
+      this.wingOffset.set(0.15, 0.05, -0.04);
       this.euler.set(0, 0, h.wingAngle, 'YXZ');
       this.wingQuat.setFromEuler(this.euler);
       this.localMat.compose(this.wingOffset, this.wingQuat, this.unitScale);
