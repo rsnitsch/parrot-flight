@@ -187,37 +187,47 @@ export class WingAnimator {
     }
 
     const breathingBob = Math.sin(this.idleTime * 2.6) * 0.018;
-    const groundBodyY = breathingBob + hopArc;
+    const moveIntensity = isWalkingMoving
+      ? THREE.MathUtils.clamp(state.groundSpeed / 4.2, 0.25, 1)
+      : 0;
+
+    // Upright parrot posture: proud ~35 deg pitch when perched, ~29 deg when standing/walking.
+    const baseUprightPitch =
+      state.mode === 'perched' ? 0.62 : 0.5 - moveIntensity * 0.08;
+    const uprightPitch = baseUprightPitch * this.foldBlend;
+
+    const groundBodyY = 0.12 + breathingBob + hopArc;
     this.joints.bodyRoot.position.y = THREE.MathUtils.lerp(flightBob, groundBodyY, this.foldBlend);
     this.joints.bodyRoot.rotation.set(
-      waddlePitch * this.foldBlend,
+      uprightPitch + waddlePitch * this.foldBlend,
       0,
       waddleRoll * this.foldBlend,
     );
 
-    // Alternating small foot steps while walking; tucked under belly while flying.
+    // Alternating small foot steps while walking; counter-pitched so feet stay flat on ground/branch.
     if (this.joints.feet) {
       const [leftFoot, rightFoot] = this.joints.feet;
       const footLiftLeft = isWalkingMoving ? Math.max(0, Math.sin(this.hopPhase)) * 0.07 : 0;
       const footLiftRight = isWalkingMoving ? Math.max(0, -Math.sin(this.hopPhase)) * 0.07 : 0;
       const footStrideLeft = isWalkingMoving ? Math.sin(this.hopPhase) * 0.06 : 0;
       const footStrideRight = isWalkingMoving ? -Math.sin(this.hopPhase) * 0.06 : 0;
-      const standFootY = THREE.MathUtils.lerp(-0.32, -0.37, this.foldBlend);
-      const standFootPitch = THREE.MathUtils.lerp(0.25, 0.0, this.foldBlend);
+      const standFootY = THREE.MathUtils.lerp(-0.32, -0.4, this.foldBlend);
+      const standFootZ = THREE.MathUtils.lerp(0.18, 0.04, this.foldBlend);
+      const standFootPitch = THREE.MathUtils.lerp(0.25, -baseUprightPitch, this.foldBlend);
 
-      leftFoot.position.set(-0.14, standFootY + footLiftLeft, 0.18 + footStrideLeft);
+      leftFoot.position.set(-0.14, standFootY + footLiftLeft, standFootZ + footStrideLeft);
       leftFoot.rotation.x = standFootPitch - footLiftLeft * 2.5;
-      rightFoot.position.set(0.14, standFootY + footLiftRight, 0.18 + footStrideRight);
+      rightFoot.position.set(0.14, standFootY + footLiftRight, standFootZ + footStrideRight);
       rightFoot.rotation.x = standFootPitch - footLiftRight * 2.5;
     }
 
-    // 5. Organic idle head movement & perched look-around.
+    // 5. Organic idle head movement & perched look-around (counter-pitched to stay level).
     const idleHeadCycle = Math.sin(this.idleTime * 0.85) * Math.sin(this.idleTime * 0.37);
     const targetIdleHeadYaw = isGroundedOrPerched
       ? idleHeadCycle * 0.28 + state.headLookYaw
       : 0;
     const targetIdleHeadPitch = isGroundedOrPerched
-      ? Math.sin(this.idleTime * 1.1) * 0.06 + state.headLookPitch
+      ? -baseUprightPitch * 0.78 + Math.sin(this.idleTime * 1.1) * 0.06 + state.headLookPitch
       : 0;
     const headLerp = 1 - Math.exp(-7 * dt);
     this.idleHeadYaw = THREE.MathUtils.lerp(this.idleHeadYaw, targetIdleHeadYaw, headLerp);
@@ -231,7 +241,7 @@ export class WingAnimator {
       -0.3,
       0.35,
     );
-    const idleTailPitch = -0.22 + Math.sin(this.idleTime * 1.7) * 0.04;
+    const idleTailPitch = -0.08 + Math.sin(this.idleTime * 1.7) * 0.04;
     const targetTailPitch = THREE.MathUtils.lerp(flightTailPitch, idleTailPitch, this.foldBlend);
 
     const flightTailRoll = THREE.MathUtils.clamp(state.roll * 0.28, -0.25, 0.25);
