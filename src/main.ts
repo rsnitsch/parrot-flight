@@ -350,8 +350,14 @@ function bootstrap(): void {
       survivalStepInput.isNearShoreline =
         flightState.mode === 'walking' &&
         terrain.getSignedShoreDistance(flightState.position.x, flightState.position.z) <= 3.5;
-      const activityDecayMultiplier =
-        flightState.mode === 'perched' ? 0.25 : flightState.mode === 'walking' ? 0.5 : 1.0;
+      const isResting =
+        flightState.mode === 'perched' ||
+        (flightState.mode === 'walking' && flightState.groundSpeed <= 0.12);
+      const activityDecayMultiplier = isResting
+        ? 0.25
+        : flightState.mode === 'walking'
+          ? 0.5
+          : 1.0;
       survivalStepInput.decayMultiplier = activityDecayMultiplier * (fastDecayDebug ? 5 : 1);
       survivalSystem.step(survivalState, survivalStepInput);
 
