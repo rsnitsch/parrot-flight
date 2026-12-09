@@ -67,14 +67,14 @@ function makeWorld(options?: {
 describe('LocomotionController', () => {
   const dt = 1 / 60;
 
-  it('lands smoothly on dry terrain when close (< 2.5m) with landPressed, leveling pitch/roll without bounce', () => {
+  it('lands smoothly on dry terrain when slowed below maxLandingSpeed with landPressed, leveling pitch/roll without bounce', () => {
     const config = createFlightConfig();
     const dynamics = new FlightDynamics(config);
     const resolver = new CollisionResolver();
     const controller = new LocomotionController();
     const world = makeWorld({ terrainHeight: () => 2.0 });
 
-    const state = createInitialFlightState({ x: 0, y: 3.8, z: 0 }, 12);
+    const state = createInitialFlightState({ x: 0, y: 3.8, z: 0 }, 5.0);
     state.pitch = -0.25;
     state.roll = 0.35;
 
@@ -101,6 +101,44 @@ describe('LocomotionController', () => {
     expect(Math.abs(state.pitch)).toBeLessThan(0.01);
     expect(Math.abs(state.roll)).toBeLessThan(0.01);
     expect(state.position.y).toBeCloseTo(2.0 + controller.getConfig().groundStandHeight, 2);
+  });
+
+  it('requires braking below maxLandingSpeed before allowing ground landing or branch perching', () => {
+    const config = createFlightConfig();
+    const dynamics = new FlightDynamics(config);
+    const resolver = new CollisionResolver();
+    const controller = new LocomotionController();
+    const perch: PerchSpot = {
+      id: 7,
+      x: 0,
+      y: 18,
+      z: -10,
+      radius: 3.0,
+      branchYaw: 0,
+      kind: 'giant_branch',
+    };
+    const world = makeWorld({ terrainHeight: () => 2.0, perches: [perch] });
+
+    // Approaching perch at full cruise speed (14 m/s) -> shows brake_perch and does not perch yet.
+    const state = createInitialFlightState({ x: 0.4, y: 18.2, z: -9.0 }, 14);
+    controller.step(
+      state,
+      makeInput({ landPressed: true, landJustPressed: true }),
+      dynamics,
+      resolver,
+      world,
+      dt,
+    );
+    expect(state.mode).toBe('flying');
+    expect(state.nearbyPrompt).toBe('brake_perch');
+
+    // Holding air-brake slows the bird smoothly below maxLandingSpeed without stalling.
+    for (let i = 0; i < 45; i++) {
+      dynamics.step(state, makeInput({ brakeStrength: 1 }), dt, -1000, 1);
+    }
+    const maxLandingSpeed = config.minSpeed * controller.getConfig().maxLandingSpeedFactor;
+    expect(state.speed).toBeLessThanOrEqual(maxLandingSpeed);
+    expect(state.speed).toBeGreaterThan(2.0);
   });
 
   it('never lands on water even when landPressed is held', () => {
@@ -232,9 +270,9 @@ describe('LocomotionController', () => {
     };
     const world = makeWorld({ perches: [perch] });
 
-    // Fly within 3.0m of perch without pressing Land -> shows perch prompt.
-    const state = createInitialFlightState({ x: 10.5, y: 18.8, z: -13.5 }, 12);
-    controller.step(state, makeInput(), dynamics, resolver, world, dt);
+    // Fly within 3.0m of perch at braked speed without pressing Land -> shows perch prompt.
+    const state = createInitialFlightState({ x: 10.5, y: 18.8, z: -13.5 }, 5.0);
+    controller.step(state, makeInput({ brakeStrength: 1 }), dynamics, resolver, world, dt);
     expect(state.mode).toBe('flying');
     expect(state.nearbyPrompt).toBe('perch');
 
@@ -344,10 +382,11 @@ describe('LocomotionController', () => {
     const state = createInitialFlightState({ x: 20, y: 3.5, z: 0 }, 12);
 
     for (let cycle = 0; cycle < 5; cycle++) {
-      // Land on ground (far from perch).
+      // Land on ground (far from perch, slowed down).
       state.position.x = 20;
       state.position.y = 3.5;
       state.position.z = 0;
+      state.speed = 5.0;
       controller.step(
         state,
         makeInput({ landPressed: true, landJustPressed: true }),
@@ -370,10 +409,11 @@ describe('LocomotionController', () => {
       );
       expect(state.mode).toBe('flying');
 
-      // Perch on branch.
+      // Perch on branch (slowed down).
       state.position.x = 0.5;
       state.position.y = 3.6;
       state.position.z = 0.5;
+      state.speed = 5.0;
       controller.step(
         state,
         makeInput({ landPressed: true, landJustPressed: true }),

@@ -29,6 +29,8 @@ export interface WorldLocomotionQuery extends WorldCollisionQuery {
 }
 
 export interface LocomotionConfig {
+  /** Maximum speed factor (relative to effectiveMinSpeed) allowed to land or perch. */
+  maxLandingSpeedFactor: number;
   /** Maximum height above dry terrain (m) to allow ground landing. */
   groundLandingHeight: number;
   /** Height above dry terrain (m) for hands-free gentle low-speed touchdown. */
@@ -60,9 +62,10 @@ export interface LocomotionConfig {
 }
 
 export const DEFAULT_LOCOMOTION_CONFIG: Readonly<LocomotionConfig> = {
+  maxLandingSpeedFactor: 0.78,
   groundLandingHeight: 2.5,
   gentleApproachHeight: 1.25,
-  gentleApproachMaxSpeedFactor: 1.08,
+  gentleApproachMaxSpeedFactor: 0.72,
   groundStandHeight: 0.42,
   walkSpeed: 4.2,
   walkBackwardSpeed: 2.0,
@@ -158,29 +161,25 @@ export class LocomotionController {
     const scale = clamp(performanceScale, 0.5, 1);
     const effectiveMinSpeed = flightCfg.minSpeed * scale;
 
-    // 1. Check nearby perches and dry-ground landing eligibility.
+    // 1. Check nearby perches, dry-ground landing eligibility, and landing speed limit.
     const nearbyPerch = this.findClosestPerch(state, world);
     const terrainY = world.sampleTerrainHeight(state.position.x, state.position.z);
     const overWater = world.isWaterAt(state.position.x, state.position.z);
     const heightAboveGround = state.position.y - terrainY;
     const canLandGround = !overWater && heightAboveGround < cfg.groundLandingHeight;
+    const maxLandingSpeed = effectiveMinSpeed * cfg.maxLandingSpeedFactor;
+    const isSlowEnough = state.speed <= maxLandingSpeed;
 
     if (nearbyPerch !== null) {
-      state.nearbyPrompt = 'perch';
+      state.nearbyPrompt = isSlowEnough ? 'perch' : 'brake_perch';
     } else if (canLandGround) {
-      state.nearbyPrompt = 'ground';
+      state.nearbyPrompt = isSlowEnough ? 'ground' : 'brake_ground';
     } else {
       state.nearbyPrompt = 'none';
     }
 
-    // 2. Air-brake assist when holding Land near a perch or within 5.0m of dry ground.
-    if (input.landPressed && (nearbyPerch !== null || (!overWater && heightAboveGround < 5.0))) {
-      const brakeAlpha = 1 - Math.exp(-5.5 * dt);
-      state.speed = lerp(state.speed, effectiveMinSpeed, brakeAlpha);
-    }
-
-    // 3. Perch transition (takes priority over ground landing and bypasses tree soft-bounce).
-    if (nearbyPerch !== null && (input.landJustPressed || input.landPressed)) {
+    // 2. Perch transition (requires slow approach speed; bypasses tree soft-bounce).
+    if (nearbyPerch !== null && isSlowEnough && (input.landJustPressed || input.landPressed)) {
       this.snapshotPreviousTransform(state);
       state.mode = 'perched';
       state.activePerch = nearbyPerch;
@@ -200,7 +199,7 @@ export class LocomotionController {
       return null;
     }
 
-    // 4. Ground landing transition (explicit Land press or gentle low-speed approach).
+    // 3. Ground landing transition (requires slow approach speed; explicit Land or gentle touchdown).
     const gentleTouchdown =
       !overWater &&
       heightAboveGround < cfg.gentleApproachHeight &&
@@ -208,7 +207,11 @@ export class LocomotionController {
       state.pitch <= 0.05 &&
       state.verticalBoost <= 0.5;
 
-    if (canLandGround && (input.landJustPressed || input.landPressed || gentleTouchdown)) {
+    if (
+      canLandGround &&
+      isSlowEnough &&
+      (input.landJustPressed || input.landPressed || gentleTouchdown)
+    ) {
       this.snapshotPreviousTransform(state);
       state.mode = 'walking';
       state.activePerch = null;

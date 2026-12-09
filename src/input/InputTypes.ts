@@ -48,6 +48,7 @@ export interface RawKeyboardSnapshot {
   rightX: number;
   rightY: number;
   flapHeld: boolean;
+  brakeHeld: boolean;
   landHeld: boolean;
   invertYHeld: boolean;
   debugToggleHeld: boolean;
@@ -91,9 +92,13 @@ export interface FlightInputState {
   flapJustPressed: boolean;
   /** Flap intensity in [0, 1] (1.0 for digital A/Space, analog strength for RT). */
   flapStrength: number;
-  /** True while any land control (Xbox B, LT >= threshold, C, or Shift) is held. */
+  /** True while air-brake control (Xbox LT >= threshold or Keyboard Shift) is held. */
+  brakePressed: boolean;
+  /** Air-brake intensity in [0, 1] (1.0 for Shift, analog strength for LT). */
+  brakeStrength: number;
+  /** True while land/perch control (Xbox B or Keyboard C) is held. */
   landPressed: boolean;
-  /** True only on the frame a land control transitions from released to pressed. */
+  /** True only on the frame a land/perch control transitions from released to pressed. */
   landJustPressed: boolean;
   /** True on the frame Y-axis inversion was toggled. */
   toggleInvertYJustPressed: boolean;

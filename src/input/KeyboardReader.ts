@@ -34,6 +34,7 @@ export class KeyboardReader {
     rightX: 0,
     rightY: 0,
     flapHeld: false,
+    brakeHeld: false,
     landHeld: false,
     invertYHeld: false,
     debugToggleHeld: false,
@@ -103,7 +104,8 @@ export class KeyboardReader {
     }
 
     const flapHeld = this.isDown('Space');
-    const landHeld = this.isDown('KeyC') || this.isDown('ShiftLeft') || this.isDown('ShiftRight');
+    const brakeHeld = this.isDown('ShiftLeft') || this.isDown('ShiftRight');
+    const landHeld = this.isDown('KeyC');
     const invertYHeld = this.isDown('KeyV');
     const debugToggleHeld = this.isDown('F3');
     const hitboxToggleHeld = this.isDown('KeyH') || this.isDown('F4');
@@ -117,6 +119,7 @@ export class KeyboardReader {
     this.snapshot.rightX = rightX;
     this.snapshot.rightY = rightY;
     this.snapshot.flapHeld = flapHeld;
+    this.snapshot.brakeHeld = brakeHeld;
     this.snapshot.landHeld = landHeld;
     this.snapshot.invertYHeld = invertYHeld;
     this.snapshot.debugToggleHeld = debugToggleHeld;
@@ -131,6 +134,7 @@ export class KeyboardReader {
       rightX !== 0 ||
       rightY !== 0 ||
       flapHeld ||
+      brakeHeld ||
       landHeld ||
       invertYHeld ||
       debugToggleHeld ||

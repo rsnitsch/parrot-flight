@@ -16,6 +16,8 @@ export interface FlightControlInput {
   flapJustPressed: boolean;
   /** Normalized flap strength in [0, 1]. */
   flapStrength: number;
+  /** Optional air-brake strength in [0, 1] to slow down for landing/perching. */
+  brakeStrength?: number;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -160,16 +162,21 @@ export class FlightDynamics {
       state.speed -= sinPitch * cfg.climbDrag * dt;
     }
 
-    const diveCruiseBonus = Math.max(0, -sinPitch) * 4.5;
-    const desiredCruise = clamp(
+    const brake = clamp(input.brakeStrength ?? 0, 0, 1);
+    const activeMinSpeed = effectiveMinSpeed * (1 - 0.58 * brake);
+
+    const diveCruiseBonus = Math.max(0, -sinPitch) * 4.5 * (1 - brake * 0.75);
+    const normalDesiredCruise = clamp(
       effectiveCruiseSpeed + diveCruiseBonus,
       effectiveMinSpeed,
       effectiveMaxSpeed,
     );
-    const speedRelaxAlpha = 1 - Math.exp(-cfg.speedRelaxRate * dt);
+    const desiredCruise = lerp(normalDesiredCruise, activeMinSpeed, brake);
+    const relaxRate = lerp(cfg.speedRelaxRate, cfg.speedRelaxRate + 4.8, brake);
+    const speedRelaxAlpha = 1 - Math.exp(-relaxRate * dt);
     state.speed = clamp(
       lerp(state.speed, desiredCruise, speedRelaxAlpha),
-      effectiveMinSpeed,
+      activeMinSpeed,
       effectiveMaxSpeed,
     );
 

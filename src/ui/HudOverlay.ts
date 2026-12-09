@@ -445,18 +445,19 @@ export class HudOverlay {
         activeDevice === 'gamepad' ? 'Birds (Menu)' : 'Birds (Esc)';
       this.controlsHintEl.innerHTML =
         activeDevice === 'gamepad'
-          ? '<strong>Xbox:</strong> L-Stick Fly &nbsp;·&nbsp; A / RT Flap &nbsp;·&nbsp; B / LT Land &nbsp;·&nbsp; R-Stick Camera &nbsp;·&nbsp; Menu Birds &nbsp;·&nbsp; Y Invert Y &nbsp;·&nbsp; X Hitboxes &nbsp;·&nbsp; View Debug'
-          : '<strong>Controls:</strong> WASD / Arrows Fly &nbsp;·&nbsp; Space Flap &nbsp;·&nbsp; C / Shift Land &nbsp;·&nbsp; IJKL / QE Camera &nbsp;·&nbsp; Esc Birds &nbsp;·&nbsp; M Sound &nbsp;·&nbsp; V Invert Y &nbsp;·&nbsp; F3 Debug';
+          ? '<strong>Xbox:</strong> L-Stick Fly &nbsp;·&nbsp; A / RT Flap &nbsp;·&nbsp; LT Brake &nbsp;·&nbsp; B Land &nbsp;·&nbsp; R-Stick Camera &nbsp;·&nbsp; Menu Birds &nbsp;·&nbsp; Y Invert Y &nbsp;·&nbsp; X Hitboxes'
+          : '<strong>Controls:</strong> WASD / Arrows Fly &nbsp;·&nbsp; Space Flap &nbsp;·&nbsp; Shift Brake &nbsp;·&nbsp; C Land &nbsp;·&nbsp; IJKL / QE Camera &nbsp;·&nbsp; Esc Birds &nbsp;·&nbsp; M Sound &nbsp;·&nbsp; F3 Debug';
     }
 
     let promptText = '';
     if (locomotionMode === 'flying') {
       if (nearbyPrompt === 'perch') {
-        promptText =
-          activeDevice === 'gamepad' ? 'Press B / LT to Perch' : 'Press C / Shift to Perch';
+        promptText = activeDevice === 'gamepad' ? 'Press B to Perch' : 'Press C to Perch';
       } else if (nearbyPrompt === 'ground') {
+        promptText = activeDevice === 'gamepad' ? 'Press B to Land' : 'Press C to Land';
+      } else if (nearbyPrompt === 'brake_perch' || nearbyPrompt === 'brake_ground') {
         promptText =
-          activeDevice === 'gamepad' ? 'Press B / LT to Land' : 'Press C / Shift to Land';
+          activeDevice === 'gamepad' ? 'Hold LT to Slow Down' : 'Hold Shift to Slow Down';
       }
     } else {
       promptText =

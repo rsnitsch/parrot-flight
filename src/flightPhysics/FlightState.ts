@@ -10,7 +10,12 @@ export interface Vec3 {
 
 export type LocomotionMode = 'flying' | 'walking' | 'perched';
 
-export type LandingPromptKind = 'none' | 'ground' | 'perch';
+export type LandingPromptKind =
+  | 'none'
+  | 'ground'
+  | 'perch'
+  | 'brake_ground'
+  | 'brake_perch';
 
 /**
  * Pure data representation of a perchable spot on a tree branch or limb.

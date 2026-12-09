@@ -67,6 +67,8 @@ export class InputManager {
       flapPressed: false,
       flapJustPressed: false,
       flapStrength: 0,
+      brakePressed: false,
+      brakeStrength: 0,
       landPressed: false,
       landJustPressed: false,
       toggleInvertYJustPressed: false,
@@ -232,8 +234,17 @@ export class InputManager {
       flapStrength = rtResult.strength;
     }
 
-    // Merge land controls across both devices (Xbox B, LT >= threshold, C, or Shift).
-    const landPressed = gp.buttonB || ltResult.pressed || kb.landHeld;
+    // Merge air-brake controls (Xbox LT analog trigger or Keyboard Shift).
+    const brakePressed = ltResult.pressed || kb.brakeHeld;
+    let brakeStrength = 0;
+    if (kb.brakeHeld) {
+      brakeStrength = 1;
+    } else if (ltResult.pressed) {
+      brakeStrength = ltResult.strength;
+    }
+
+    // Merge land/perch controls (Xbox B or Keyboard C).
+    const landPressed = gp.buttonB || kb.landHeld;
     const landJustPressed = landPressed && !this.prevLandPressed;
     this.prevLandPressed = landPressed;
 
@@ -245,6 +256,8 @@ export class InputManager {
     this.state.flapPressed = flapPressed;
     this.state.flapJustPressed = flapJustPressed;
     this.state.flapStrength = flapStrength;
+    this.state.brakePressed = brakePressed;
+    this.state.brakeStrength = brakeStrength;
     this.state.landPressed = landPressed;
     this.state.landJustPressed = landJustPressed;
     this.state.toggleInvertYJustPressed = toggleInvertYJustPressed;
